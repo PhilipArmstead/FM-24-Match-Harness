@@ -1012,7 +1012,7 @@ static int controlWidth(HWND parent, HWND control) {
 }
 
 static void checkTrainingFields(void) {
-	ASSERT_INT_EQ(TRAINING_FIELD_COUNT, 163);
+	ASSERT_INT_EQ(TRAINING_FIELD_COUNT, 164);
 	unsigned ratings[TRAINING_COLUMN_LIMIT] = {0};
 	for (unsigned i = 0; i < TRAINING_FIELD_COUNT; ++i) {
 		ASSERT_INT_EQ(trainingIndex(trainingFields[i].id), i);

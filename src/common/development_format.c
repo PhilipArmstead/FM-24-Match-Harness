@@ -160,6 +160,15 @@ const DevelopmentField developmentFields[DEVELOPMENT_FIELD_COUNT] = {
 		0,
 		true,
 		"the 4 bytes of a float: CA growth carried to the next development"},
+	// Rolled from personality, facilities, morale and relationships (table 0x145A4F670) when 0, and
+	// again on some club events (sub_152C640F0); the monthly step caps CA by it (sub_144F70400).
+	[DEVELOPMENT_ABILITY_CAP_TIER] = {"ability_cap_tier",
+		DEVELOPMENT_U8,
+		0,
+		5,
+		0,
+		true,
+		"0 rolled at the next development; 1-4 cap CA at 70/75/85/95% of PA; 5 no cap"},
 	// The team's, not the player's: the weekly training reads them (knowledge-base section 18).
 	[DEVELOPMENT_COACHING] = {"coaching",
 		DEVELOPMENT_CATEGORIES,

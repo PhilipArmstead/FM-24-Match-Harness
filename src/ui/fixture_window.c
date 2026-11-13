@@ -327,6 +327,7 @@ static const TrainingField trainingFields[] = {
 	{"development_flags", L"Development flags", SECTION_STATE, 2},
 	{"training_rating", L"Training rating", SECTION_STATE, 2},
 	{"ability_carry", L"Ability carry (hex)", SECTION_STATE, 2},
+	{"ability_cap_tier", L"Ability cap tier", SECTION_STATE, 2},
 };
 
 enum {

@@ -388,6 +388,7 @@ the first month.
 | `development_flags` | `0x40` late developer, `0x200` late growth due, `0x100` late growth had |
 | `training_rating` | 0–20 |
 | `ability_carry` | `hex`: the 4 bytes of a float, the CA growth carried to the next development |
+| `ability_cap_tier` | 0–5: 1–4 stop CA growth at 70/75/85/95% of PA, 5 no cap; 0 has the game roll a tier at the next development (from personality, facilities, morale and relationships) |
 | `coaching` | the team's coaching rating per category (11), 0–100: best coach + training facilities − 10 |
 | `coach_workload` | the team's coach workload per category (11), 0–100; progress builds `(100 − workload)%` as fast |
 | `training_facilities` | the club's training facilities, 1–20 |
