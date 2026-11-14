@@ -135,7 +135,7 @@ enum DatabaseLayout {
 	PLAYER_CURRENT_ABILITY = 0x200,    // u16
 	PLAYER_RATINGS = 0x208,            // PLAYER_RATING_COUNT u8: positions, then attributes
 	PLAYER_MORALE = 0x25F,             // u8
-	PLAYER_ABILITY_CAP_TIER = 0x263,   // u8: 1-4 cap CA at 70/75/85/95% of PA, 5 none, 0 not rolled
+	PLAYER_ABILITY_CAP_TIER = 0x263,   // u8: 1-4 soft-cap CA at 70/75/85/95% PA, 5 none, 0 unrolled
 	PLAYER_PREFERRED_POSITION = 0x266, // u8
 	// Training (knowledge-base/FM24 Training — Attribute Growth.md).
 	// INDIVIDUAL_TRAINING_INFO *, NULL until the first daily training after loading a save.

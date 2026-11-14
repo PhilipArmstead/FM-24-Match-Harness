@@ -388,7 +388,7 @@ the first month.
 | `development_flags` | `0x40` late developer, `0x200` late growth due, `0x100` late growth had |
 | `training_rating` | 0–20 |
 | `ability_carry` | `hex`: the 4 bytes of a float, the CA growth carried to the next development |
-| `ability_cap_tier` | 0–5: 1–4 stop CA growth at 70/75/85/95% of PA, 5 no cap; 0 has the game roll a tier at the next development (from personality, facilities, morale and relationships) |
+| `ability_cap_tier` | 0–5: 1–4 stop CA growth at 70/75/85/95% of PA, 5 no cap; 0 has the game roll a tier at the next development (from personality, facilities, morale, relationships and more). A capped player can still grow in a "bypass" month: every month with training facilities 17+, Professionalism 15+ and PA 180+; otherwise a (Professionalism − 9) in 120 chance each month, but only with facilities 17+ or PA under 125. The bypass lifts the low-Ambition cap too |
 | `coaching` | the team's coaching rating per category (11), 0–100: best coach + training facilities − 10 |
 | `coach_workload` | the team's coach workload per category (11), 0–100; progress builds `(100 − workload)%` as fast |
 | `training_facilities` | the club's training facilities, 1–20 |
@@ -543,7 +543,9 @@ puts them back afterwards. The game works `coaching` out from the coaches'
 attributes and assignments, the training facilities and the squad's
 schedules (see the knowledge base, section 18); `develop` doesn't, so
 `coaching` already includes the facilities at export. If you change
-`training_facilities`, change `coaching` by the same amount to match. Teams
+`training_facilities`, change `coaching` by the same amount to match.
+`training_facilities` also decides whether a capped player can bypass
+`ability_cap_tier` (17 or more; see that field). Teams
 without a coaching record (it is made when the game first rates the team's
 coaches) don't export these two, and a file with them is refused.
 
