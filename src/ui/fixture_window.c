@@ -15,6 +15,7 @@
 #include "paths.h"
 #include "protocol.h"
 #include "session_names.h"
+#include "training_preview.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -42,6 +43,7 @@ enum {
 	DEVELOPMENT_TIMER = 6,        // the Training tab's player export
 	TRAINING_FILTER_TIMER = 7,    // the Training tab's player search, once typing pauses
 	DEVELOP_TIMER = 8,            // the Training tab's simulation
+	PREVIEW_TIMER = 9,            // the Schedule's one-week preview
 	WM_SWAP_PLAYERS = WM_APP + 2, // the player list has loaded or failed (to the swap prompt)
 };
 
@@ -104,6 +106,52 @@ enum {
 	DEVELOP_SUMMARY,
 	DEVELOP_CONTROL_COUNT,
 };
+
+// The Schedule's preview: a button, its status, the table of load, target and progress per
+// category for each training unit, and what the `*` marks.
+enum {
+	PREVIEW_BUTTON,
+	PREVIEW_STATUS,
+	PREVIEW_LIST,
+	PREVIEW_LEGEND,
+	PREVIEW_CONTROL_COUNT,
+	PREVIEW_COLUMNS = 1 + PREVIEW_UNITS * 3, // the category, then load, target and progress per unit
+	PREVIEW_WIDTH = 920,                     // the table's width at 96 dpi
+};
+
+static const wchar_t *const previewCategories[PREVIEW_CATEGORIES] = {L"Strength",
+	L"Quickness",
+	L"GK Shot Stopping",
+	L"GK Handling",
+	L"Defending",
+	L"Tackling",
+	L"Tactics",
+	L"Ball Control",
+	L"Attacking",
+	L"Shooting",
+	L"Set Pieces"};
+// The attributes behind each category, for outfield players and then goalkeepers (NULL when the
+// same). The game reroutes some for outfield players: tools/training/catweights.py category()
+// mirrors it.
+static const wchar_t *const previewAttributes[PREVIEW_CATEGORIES][2] = {
+	{L"Jumping Reach, Natural Fitness, Stamina, Strength, Work Rate", NULL},
+	{L"Acceleration, Agility, Balance, Pace", NULL},
+	{L"One on Ones, Reflexes, Rushing Out",
+		L"Anticipation, Composure, Concentration, One on Ones, Positioning, Reflexes, Rushing Out"},
+	{L"Aerial Reach, Command of Area, Communication, Handling, Throwing",
+		L"Aerial Reach, Command of Area, Communication, Decisions, First Touch, Handling, Kicking, "
+		L"Passing, Technique, Throwing, Vision"},
+	{L"Aggression, Concentration, Positioning", L"Aggression"},
+	{L"Marking, Tackling", NULL},
+	{L"Anticipation, Decisions, Teamwork, Vision", L"Teamwork"},
+	{L"Dribbling, First Touch, Heading, Passing, Technique", L"Dribbling, Heading"},
+	{L"Composure, Flair, Off the Ball", L"Flair, Off the Ball"},
+	{L"Crossing, Finishing, Long Shots", NULL},
+	{L"Corners, Free Kicks, Long Throws, Penalty Taking", NULL}};
+static const wchar_t *const previewUnits[PREVIEW_UNITS] = {L"Attackers",
+	L"Defenders",
+	L"Goalkeepers"};
+static const wchar_t *const previewValues[3] = {L"load", L"target", L"progress"};
 
 typedef enum TrainingGroup {
 	TRAINING_PLAYER,
@@ -541,6 +589,13 @@ typedef struct DevelopJob {
 	char error[CLIENT_RESULT_LENGTH];
 } DevelopJob;
 
+// Previews one week of the Training tab's values (preview-training) on a worker thread.
+typedef struct PreviewJob {
+	wchar_t input[HARNESS_PATH_LENGTH];  // the values, in a temporary development file
+	wchar_t output[HARNESS_PATH_LENGTH]; // the CSV
+	char error[CLIENT_RESULT_LENGTH];
+} PreviewJob;
+
 // Fetches the team or player list on a worker thread.
 typedef struct ChoiceListJob {
 	char error[CLIENT_RESULT_LENGTH];
@@ -584,7 +639,10 @@ typedef struct WindowState {
 	wchar_t trainingPath[HARNESS_PATH_LENGTH]; // the development file last opened or saved
 	HWND develop[DEVELOP_CONTROL_COUNT];
 	HANDLE developThread;
+	HWND preview[PREVIEW_CONTROL_COUNT];
+	HANDLE previewThread;
 	DevelopJob developJob;
+	PreviewJob previewJob;
 	bool trainingDirty;     // inputs edited since then
 	bool trainingTemporary; // trainingPath is the player search's temp export
 	// The opened file's planning entries the form has no input for, as Save writes them back:
@@ -3488,7 +3546,7 @@ readTrainingInput(HWND window, const WindowState *state, unsigned index, Trainin
 	long long minimum = 0;
 	long long maximum = 0;
 	if (!trainingLimits(target, &minimum, &maximum)) { // the float's 4 bytes, in order
-		if (wcslen(text) != 8 || wcsspn(text, L"0123456789abcdefABCDEF") != 8) {
+		if (!bytes || wcslen(text) != 8 || wcsspn(text, L"0123456789abcdefABCDEF") != 8) {
 			return refuseInput(window, state, index, L"must be 8 hex digits.");
 		}
 		unsigned long value = wcstoul(text, NULL, 16);
@@ -3869,7 +3927,8 @@ static void startDevelop(HWND window, WindowState *state) {
 	if (state->developThread) {
 		return;
 	}
-	if (state->developmentThread || state->simulationThread || state->replacementThread) {
+	if (state->developmentThread || state->simulationThread || state->replacementThread ||
+			state->previewThread) {
 		showError(window, L"Please wait for the current operation to finish before simulating.");
 		return;
 	}
@@ -3961,6 +4020,126 @@ static void checkDevelop(HWND window, WindowState *state) {
 		message, CLIENT_RESULT_LENGTH + 64, L"Cannot simulate the player's development: %ls", reason
 	);
 	showError(window, message);
+}
+
+// Fills the preview's table from `rows`, in any order.
+static void showPreview(const WindowState *state, const PreviewRow rows[PREVIEW_ROWS]) {
+	for (size_t i = 0; i < PREVIEW_ROWS; ++i) {
+		for (unsigned value = 0; value < 3; ++value) {
+			char cell[32];
+			wchar_t text[32];
+			trainingPreview_formatCell(&rows[i], value, cell, sizeof cell);
+			if (widen(cell, text, 32)) {
+				ListView_SetItemText(
+					state->preview[PREVIEW_LIST], rows[i].category, (int)(1 + rows[i].unit * 3 + value), text
+				);
+			}
+		}
+	}
+}
+
+// Reads the preview's CSV: its header, then one row per unit and category.
+static bool readPreview(const wchar_t *path, PreviewRow rows[PREVIEW_ROWS]) {
+	FILE *csv = _wfopen(path, L"rb");
+	if (!csv) {
+		return false;
+	}
+	char line[128];
+	size_t count = 0;
+	bool ok = fgets(line, sizeof line, csv) != NULL;
+	while (ok && fgets(line, sizeof line, csv)) {
+		ok = count < PREVIEW_ROWS && trainingPreview_parseRow(line, &rows[count]);
+		count += ok;
+	}
+	(void)fclose(csv);
+	return ok && count == PREVIEW_ROWS;
+}
+
+// Previews the job's development file (fm24ctl preview-training), then deletes it.
+static DWORD WINAPI previewTraining(LPVOID parameter) {
+	PreviewJob *job = parameter;
+	wchar_t *arguments[] = {L"fm24ctl.exe", L"preview-training", job->input, job->output, NULL};
+	DWORD result =
+		(DWORD)commands_previewTrainingWithResult(4, arguments, job->error, sizeof job->error);
+	removeReplacement(job->input);
+	return result;
+}
+
+// Checks the Player tab's values, writes them to a temporary development file and previews one week
+// of training from them in the background; checkPreview reports the result.
+static void startPreview(HWND window, WindowState *state) {
+	static TrainingBytes values;
+	if (state->previewThread) {
+		return;
+	}
+	if (state->developmentThread || state->simulationThread || state->replacementThread ||
+			state->developThread || state->fileThread) {
+		showError(window, L"Please wait for the current operation to finish before previewing.");
+		return;
+	}
+	if (!readTraining(window, state, &values)) {
+		return;
+	}
+	PreviewJob *job = &state->previewJob;
+	*job = (PreviewJob){0};
+	if (!temporaryJson(job->input, job->error, sizeof job->error)) {
+		showFileError(window, job->error);
+		return;
+	}
+	int length = swprintf(job->output, HARNESS_PATH_LENGTH, L"%ls.csv", job->input);
+	if (length < 0 || length >= HARNESS_PATH_LENGTH ||
+			!writeDevelopment(job->input, &values, state)) {
+		removeReplacement(job->input);
+		showError(window, L"Cannot write the temporary development file.");
+		return;
+	}
+	if (!SetTimer(window, PREVIEW_TIMER, 200, NULL)) {
+		removeReplacement(job->input);
+		showError(window, L"Cannot monitor the training preview.");
+		return;
+	}
+	state->previewThread = CreateThread(NULL, 0, previewTraining, job, 0, NULL);
+	if (!state->previewThread) {
+		KillTimer(window, PREVIEW_TIMER);
+		removeReplacement(job->input);
+		showError(window, L"Cannot start the training preview.");
+		return;
+	}
+	EnableWindow(state->preview[PREVIEW_BUTTON], FALSE);
+	SetWindowTextW(state->preview[PREVIEW_STATUS], L"Previewing... the game is paused meanwhile.");
+}
+
+static void checkPreview(HWND window, WindowState *state) {
+	if (!state->previewThread || WaitForSingleObject(state->previewThread, 0) == WAIT_TIMEOUT) {
+		return;
+	}
+	KillTimer(window, PREVIEW_TIMER);
+	DWORD result = 1;
+	if (!GetExitCodeThread(state->previewThread, &result)) {
+		result = 1;
+	}
+	CloseHandle(state->previewThread);
+	state->previewThread = NULL;
+	EnableWindow(state->preview[PREVIEW_BUTTON], TRUE);
+	const PreviewJob *job = &state->previewJob;
+	static PreviewRow rows[PREVIEW_ROWS];
+	if (result == 0 && readPreview(job->output, rows)) {
+		showPreview(state, rows);
+		SetWindowTextW(
+			state->preview[PREVIEW_STATUS],
+			L"One week from the Training progress values above, on the first week of the schedule."
+		);
+	} else {
+		wchar_t reason[CLIENT_RESULT_LENGTH] = L"";
+		(void)widen(
+			result == 0 ? "the results file is not readable" : job->error, reason, CLIENT_RESULT_LENGTH
+		);
+		wchar_t message[CLIENT_RESULT_LENGTH + 64];
+		(void)swprintf(message, CLIENT_RESULT_LENGTH + 64, L"Cannot preview the training: %ls", reason);
+		SetWindowTextW(state->preview[PREVIEW_STATUS], L"The preview failed.");
+		showError(window, message);
+	}
+	removeReplacement(job->output);
 }
 
 // The player search's answer: the unique ID of the label picked from the list, or as typed.
@@ -4123,6 +4302,9 @@ static void setTrainingFonts(const WindowState *state, HFONT font, HFONT columnH
 		SendMessageW(state->trainingInputs[i], WM_SETFONT, (WPARAM)font, TRUE);
 	}
 	SendMessageW(state->trainingInGame, WM_SETFONT, (WPARAM)font, TRUE);
+	for (unsigned i = 0; i < PREVIEW_CONTROL_COUNT; ++i) {
+		SendMessageW(state->preview[i], WM_SETFONT, (WPARAM)font, TRUE);
+	}
 	for (unsigned i = 0; i < DEVELOP_CONTROL_COUNT; ++i) {
 		SendMessageW(state->develop[i], WM_SETFONT, (WPARAM)font, TRUE);
 	}
@@ -4328,6 +4510,51 @@ static void measureColumns(const WindowState *state, TrainingColumns *table) {
 		}
 		table->width = maximum(table->width, x - columnGap);
 	}
+	table->width = maximum(table->width, scaled(state, PREVIEW_WIDTH));
+}
+
+// Places the Schedule's preview from `y`, returning the y below it.
+static int placePreview(const WindowState *state, int y) {
+	int left = scaled(state, 24);
+	int width = scaled(state, PREVIEW_WIDTH);
+	int buttonWidth = scaled(state, 150);
+	int rowHeight = scaled(state, 28);
+	MoveWindow(state->preview[PREVIEW_BUTTON], left, y, buttonWidth, rowHeight, TRUE);
+	MoveWindow(
+		state->preview[PREVIEW_STATUS],
+		left + buttonWidth + scaled(state, 12),
+		y,
+		width - buttonWidth - scaled(state, 12),
+		rowHeight,
+		TRUE
+	);
+	y += rowHeight + scaled(state, 8);
+	HWND list = state->preview[PREVIEW_LIST];
+	int listHeight = scaled(state, 8 + 26 + 20 * PREVIEW_CATEGORIES);
+	MoveWindow(list, left, y, width, listHeight, TRUE);
+	int category = width * 14 / 100;
+	int value =
+		(width - category - GetSystemMetricsForDpi(SM_CXVSCROLL, state->dpi)) / (PREVIEW_COLUMNS - 1);
+	for (unsigned column = 0; column < PREVIEW_COLUMNS; ++column) {
+		ListView_SetColumnWidth(list, (int)column, column ? value : category);
+	}
+	y += listHeight + scaled(state, 6);
+	// As tall as the legend's text wraps to at this width and font.
+	int legendHeight = scaled(state, 48);
+	wchar_t legend[512];
+	HDC dc = GetDC(state->trainingContent);
+	if (dc && GetWindowTextW(state->preview[PREVIEW_LEGEND], legend, 512)) {
+		HGDIOBJ oldFont = SelectObject(dc, state->font);
+		RECT measured = {0, 0, width, 0};
+		DrawTextW(dc, legend, -1, &measured, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+		SelectObject(dc, oldFont);
+		legendHeight = measured.bottom + scaled(state, 4);
+	}
+	if (dc) {
+		ReleaseDC(state->trainingContent, dc);
+	}
+	MoveWindow(state->preview[PREVIEW_LEGEND], left, y, width, legendHeight, TRUE);
+	return y + legendHeight;
 }
 
 // Places a section's headings and fields from `y`, returning the y below them.
@@ -4407,6 +4634,9 @@ static void layoutTraining(const WindowState *state) {
 			if (!hidden) {
 				y = placeSection(state, &table, section, y) + margin;
 			}
+			if (section == SECTION_SCHEDULE) {
+				y = placePreview(state, y) + margin;
+			}
 		}
 		MoveWindow(state->trainingGroups[group], margin, groupY, groupWidth, y - groupY, TRUE);
 		y += margin;
@@ -4424,6 +4654,112 @@ static void layoutTraining(const WindowState *state) {
 		y,
 		TRUE
 	);
+}
+
+// The preview row whose category is under the mouse, or -1.
+static int previewCategoryAtMouse(const WindowState *state) {
+	HWND list = state->preview[PREVIEW_LIST];
+	LVHITTESTINFO hit = {0};
+	if (!GetCursorPos(&hit.pt) || !ScreenToClient(list, &hit.pt)) {
+		return -1;
+	}
+	int row = (int)SendMessageW(list, LVM_SUBITEMHITTEST, 0, (LPARAM)&hit);
+	return row >= 0 && hit.iSubItem == 0 && (hit.flags & LVHT_ONITEMLABEL) ? row : -1;
+}
+
+// Custom-draws the table so each category has a dotted underline, beneath its text.
+static LRESULT previewDraw(const WindowState *state, const NMLVCUSTOMDRAW *draw) {
+	switch (draw->nmcd.dwDrawStage) {
+		// CDRF_NOTIFYSUBITEMDRAW shares CDRF_NOTIFYITEMDRAW's value, so one return serves both stages.
+		case CDDS_PREPAINT:
+		case CDDS_ITEMPREPAINT: return CDRF_NOTIFYITEMDRAW;
+		case CDDS_ITEMPREPAINT | CDDS_SUBITEM:
+			return draw->iSubItem == 0 ? CDRF_NOTIFYPOSTPAINT : CDRF_DODEFAULT;
+		case CDDS_ITEMPOSTPAINT | CDDS_SUBITEM: break;
+		default: return CDRF_DODEFAULT;
+	}
+	HWND list = draw->nmcd.hdr.hwndFrom;
+	HDC dc = draw->nmcd.hdc;
+	const wchar_t *text = previewCategories[draw->nmcd.dwItemSpec];
+	RECT label = {.left = LVIR_LABEL};
+	SIZE size;
+	TEXTMETRICW metrics;
+	if (!SendMessageW(list, LVM_GETITEMRECT, draw->nmcd.dwItemSpec, (LPARAM)&label) ||
+			!GetTextExtentPoint32W(dc, text, (int)wcslen(text), &size) ||
+			!GetTextMetricsW(dc, &metrics)) {
+		return CDRF_DODEFAULT;
+	}
+	// shortcut: the 6 px text inset is assumed, not read from the control; check it on a new Windows
+	// theme.
+	int left = label.left + scaled(state, 6);
+	int y = label.top + (label.bottom - label.top - metrics.tmHeight) / 2 + metrics.tmAscent + 2;
+	bool selected = (draw->nmcd.uItemState & CDIS_SELECTED) && GetFocus() == list;
+	HPEN pen = CreatePen(PS_DOT, 1, GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT));
+	HGDIOBJ previous = SelectObject(dc, pen);
+	MoveToEx(dc, left, y, NULL);
+	LineTo(dc, left + size.cx, y);
+	SelectObject(dc, previous);
+	DeleteObject(pen);
+	return CDRF_DODEFAULT;
+}
+
+// Handles the notifications of the training page's edits, drop-downs and buttons.
+static void trainingCommand(WindowState *state, WPARAM wParam, LPARAM lParam) {
+	// Only the edits, drop-downs and "Use in-game schedule?" notify.
+	// NOLINTNEXTLINE(performance-no-int-to-ptr): lParam is the control's HWND.
+	bool inGame = HIWORD(wParam) == BN_CLICKED && (HWND)lParam == state->trainingInGame;
+	if (inGame) {
+		showSchedule(state, inGameSchedule(state));
+		layoutTraining(state);
+	}
+	// NOLINTNEXTLINE(performance-no-int-to-ptr): lParam is the control's HWND.
+	if (HIWORD(wParam) == BN_CLICKED && (HWND)lParam == state->preview[PREVIEW_BUTTON]) {
+		startPreview(GetParent(state->trainingPage), state);
+	}
+	if ((HIWORD(wParam) == EN_CHANGE || HIWORD(wParam) == CBN_SELCHANGE || inGame) &&
+			!state->trainingDirty) {
+		state->trainingDirty = true;
+		updateTrainingSummary(GetParent(state->trainingPage), state);
+	}
+	if (HIWORD(wParam) == EN_SETFOCUS || HIWORD(wParam) == CBN_SETFOCUS) {
+		RECT input;
+		RECT page;
+		// NOLINTNEXTLINE(performance-no-int-to-ptr): lParam is the input's HWND.
+		GetWindowRect((HWND)lParam, &input);
+		MapWindowPoints(NULL, state->trainingPage, (POINT *)&input, 2);
+		GetClientRect(state->trainingPage, &page);
+		// Scrolling up keeps room for a group title and column headings above the row.
+		int offset = 0;
+		if (input.top < 0) {
+			offset = input.top - scaled(state, 64);
+		} else if (input.bottom > page.bottom) {
+			offset = input.bottom - page.bottom;
+		}
+		if (offset) {
+			scrollTraining(state, GetScrollPos(state->trainingPage, SB_VERT) + offset);
+		}
+	}
+}
+
+// Fills the tip of the preview row under the mouse with the attributes its category covers.
+static void previewTip(const WindowState *state, NMLVGETINFOTIPW *tip) {
+	int row = previewCategoryAtMouse(state);
+	if (row < 0) {
+		tip->pszText[0] = L'\0'; // only the category column has a tip
+		return;
+	}
+	const wchar_t *const *names = previewAttributes[row];
+	if (names[1]) {
+		(void)swprintf(
+			tip->pszText,
+			(size_t)tip->cchTextMax,
+			L"Outfield players: %ls\nGoalkeepers: %ls",
+			names[0],
+			names[1]
+		);
+	} else {
+		(void)swprintf(tip->pszText, (size_t)tip->cchTextMax, L"All players: %ls", names[0]);
+	}
 }
 
 static LRESULT CALLBACK trainingProcedure(
@@ -4464,39 +4800,33 @@ static LRESULT CALLBACK trainingProcedure(
 			);
 			state->trainingWheel %= WHEEL_DELTA;
 			return 0;
-		case WM_COMMAND: {
-			// Only the edits, drop-downs and "Use in-game schedule?" notify.
-			// NOLINTNEXTLINE(performance-no-int-to-ptr): lParam is the control's HWND.
-			bool inGame = HIWORD(wParam) == BN_CLICKED && (HWND)lParam == state->trainingInGame;
-			if (inGame) {
-				showSchedule(state, inGameSchedule(state));
-				layoutTraining(state);
-			}
-			if ((HIWORD(wParam) == EN_CHANGE || HIWORD(wParam) == CBN_SELCHANGE || inGame) &&
-					!state->trainingDirty) {
-				state->trainingDirty = true;
-				updateTrainingSummary(GetParent(state->trainingPage), state);
-			}
-			if (HIWORD(wParam) == EN_SETFOCUS || HIWORD(wParam) == CBN_SETFOCUS) {
-				RECT input;
-				RECT page;
-				// NOLINTNEXTLINE(performance-no-int-to-ptr): lParam is the input's HWND.
-				GetWindowRect((HWND)lParam, &input);
-				MapWindowPoints(NULL, state->trainingPage, (POINT *)&input, 2);
-				GetClientRect(state->trainingPage, &page);
-				// Scrolling up keeps room for a group title and column headings above the row.
-				int offset = input.top < 0                ? input.top - scaled(state, 64)
-										 : input.bottom > page.bottom ? input.bottom - page.bottom
-																									: 0;
-				if (offset) {
-					scrollTraining(state, GetScrollPos(state->trainingPage, SB_VERT) + offset);
-				}
-			}
-			return 0;
-		}
+		case WM_COMMAND: trainingCommand(state, wParam, lParam); return 0;
 		case WM_CTLCOLORSTATIC:
 		case WM_CTLCOLORBTN:
 			return SendMessageW(GetParent(state->trainingPage), message, wParam, lParam);
+		case WM_SETCURSOR:
+			// NOLINTNEXTLINE(performance-no-int-to-ptr): wParam is the control's HWND.
+			if ((HWND)wParam == state->preview[PREVIEW_LIST] && LOWORD(lParam) == HTCLIENT &&
+					previewCategoryAtMouse(state) >= 0) {
+				SetCursor(LoadCursorW(NULL, IDC_HELP));
+				return TRUE;
+			}
+			break;
+		case WM_NOTIFY: {
+			// NOLINTNEXTLINE(performance-no-int-to-ptr): lParam is the notification.
+			NMHDR *header = (NMHDR *)lParam;
+			if (header->hwndFrom != state->preview[PREVIEW_LIST]) {
+				break;
+			}
+			if (header->code == (UINT)NM_CUSTOMDRAW) {
+				return previewDraw(state, (const NMLVCUSTOMDRAW *)header);
+			}
+			if (header->code == (UINT)LVN_GETINFOTIPW) {
+				previewTip(state, (NMLVGETINFOTIPW *)header);
+				return 0;
+			}
+			break;
+		}
 		case WM_NCDESTROY: RemoveWindowSubclass(window, trainingProcedure, subclass); break;
 		default: break;
 	}
@@ -4567,6 +4897,63 @@ static bool createTrainingField(
 	}
 	// Without a blank item, it starts on the first.
 	return !choices || choices->blank || SendMessageW(input, CB_SETCURSEL, 0, 0) == 0;
+}
+
+// The Schedule's preview: its button, status, table and legend. The table has a row per category
+// and, for each unit, columns for the load, target and progress.
+static bool createPreviewControls(WindowState *state) {
+	static const wchar_t legend[] =
+		L"* capped or clamped. Load: outside 0-25. Target: as high or low as its inputs allow (25 or "
+		L"the load + 6; 0 or the load - 10). Progress: at its cap (50) or its floor.\r\n"
+		L"- the game skipped the category this week (GK Shot Stopping, GK Handling and Defending are "
+		L"skipped at random); the preview tries other seeds, so this means none rated it.";
+	HWND *controls = state->preview;
+	controls[PREVIEW_BUTTON] =
+		trainingChild(state, 0, L"BUTTON", L"Preview one week", WS_TABSTOP | BS_PUSHBUTTON);
+	controls[PREVIEW_STATUS] = trainingChild(
+		state,
+		0,
+		L"STATIC",
+		L"The game's weekly training for each unit; FM24 must be running.",
+		SS_NOPREFIX | SS_CENTERIMAGE
+	);
+	controls[PREVIEW_LIST] = trainingChild(
+		state,
+		WS_EX_CLIENTEDGE,
+		WC_LISTVIEWW,
+		L"",
+		WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER
+	);
+	controls[PREVIEW_LEGEND] = trainingChild(state, 0, L"STATIC", legend, SS_NOPREFIX);
+	for (unsigned i = 0; i < PREVIEW_CONTROL_COUNT; ++i) {
+		if (!controls[i]) {
+			return false;
+		}
+	}
+	HWND list = controls[PREVIEW_LIST];
+	ListView_SetExtendedListViewStyle(
+		list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_GRIDLINES | LVS_EX_INFOTIP
+	);
+	for (unsigned column = 0; column < PREVIEW_COLUMNS; ++column) {
+		wchar_t title[48] = L"Category";
+		if (column) {
+			(void)swprintf(
+				title, 48, L"%ls: %ls", previewUnits[(column - 1) / 3], previewValues[(column - 1) % 3]
+			);
+		}
+		LVCOLUMNW definition = {.mask = LVCF_TEXT, .pszText = title};
+		if (SendMessageW(list, LVM_INSERTCOLUMNW, column, (LPARAM)&definition) == -1) {
+			return false;
+		}
+	}
+	for (unsigned category = 0; category < PREVIEW_CATEGORIES; ++category) {
+		LVITEMW item = {
+			.mask = LVIF_TEXT, .iItem = (int)category, .pszText = (wchar_t *)previewCategories[category]};
+		if (SendMessageW(list, LVM_INSERTITEMW, 0, (LPARAM)&item) == -1) {
+			return false;
+		}
+	}
+	return true;
 }
 
 // Every field, with "Use in-game schedule?" just before the first slot so Tab reaches it first.
@@ -4741,7 +5128,7 @@ static bool createTrainingControls(HWND window, WindowState *state) {
 			}
 		}
 	}
-	if (!createTrainingFields(state, sessions, sessionCount)) {
+	if (!createTrainingFields(state, sessions, sessionCount) || !createPreviewControls(state)) {
 		return false;
 	}
 	// Last in the Z order, below the controls they frame.
@@ -5866,6 +6253,7 @@ static bool checkTimer(HWND window, WindowState *state, WPARAM timer) {
 			return true;
 		case SIMULATION_TIMER: checkSimulation(window, state); return true;
 		case DEVELOP_TIMER: checkDevelop(window, state); return true;
+		case PREVIEW_TIMER: checkPreview(window, state); return true;
 		default: return false;
 	}
 }
@@ -5884,7 +6272,7 @@ static bool closeBlocked(HWND window, const WindowState *state) {
 		showError(window, L"A player export is running. Please wait before closing.");
 		return true;
 	}
-	if (state->simulationThread || state->developThread) {
+	if (state->simulationThread || state->developThread || state->previewThread) {
 		showError(window, L"A simulation is running. Please wait for it to finish before closing.");
 		return true;
 	}
@@ -6368,6 +6756,7 @@ int fixtureWindow_open(const wchar_t *path, bool temporary) {
 	joinThread(state.playersThread);
 	joinThread(state.developmentThread);
 	joinThread(state.developThread);
+	joinThread(state.previewThread);
 	freeChoices(state.teamsJob.choices, state.teamsJob.count);
 	freeChoices(state.teams, state.teamCount);
 	freeChoices(state.playersJob.choices, state.playersJob.count);

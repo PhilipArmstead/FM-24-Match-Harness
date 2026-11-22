@@ -57,6 +57,15 @@ enum GameFunction {
 	// GAME_ACTUAL_PLAYER's vtable slot 664 (sub_144B62B30): brings a player's sharpness, fatigue and
 	// condition up to the game's date from PLAYER_FITNESS_DATE (knowledge-base section 21).
 	RVA_PLAYER_FITNESS_UPDATE = 0x4B62B30,
+	// The weekly training of one player (sub_1438F1890): the weeks since PLAYER_TRAINING_WEEK. The
+	// development routine calls it first, with zeros after the player. Its calls of the weekly load
+	// (sub_143913940) and of a category's target rating (sub_143919DA0) are the `call` instructions
+	// (E8 rel32) at RVA_WEEKLY_LOAD_CALL and RVA_WEEKLY_TARGET_CALL (knowledge-base section 6).
+	RVA_WEEKLY_TRAINING = 0x38F1890,
+	RVA_WEEKLY_LOAD = 0x3913940,
+	RVA_WEEKLY_LOAD_CALL = 0x38F2E79,
+	RVA_WEEKLY_TARGET = 0x3919DA0,
+	RVA_WEEKLY_TARGET_CALL = 0x38F3E0B,
 };
 
 // Game data.
@@ -236,6 +245,37 @@ typedef uint8_t *(*TrainingTeamFn)(uint8_t *manager, uint8_t *player);
 typedef uint8_t *(*FocusRecordFn)(uint8_t **record);
 // `flags` is 1 in the development routine's calls.
 typedef void (*PlayerFitnessUpdateFn)(uint8_t *manager, uint8_t *player, uint16_t flags);
+typedef void (*WeeklyTrainingFn)(
+	uint8_t *manager,
+	uint8_t *player,
+	int a3,
+	char a4,
+	int a5,
+	int64_t a6
+);
+// Fills `loads` (11 floats, by category) from the week's schedule for a player of training unit
+// `unit` (0 offensive, 1 defensive, 2 goalkeeping). `roles` and `rest` are the weekly routine's.
+typedef char (*WeeklyLoadFn)(
+	uint8_t *manager,
+	uint8_t *player,
+	float *loads,
+	uint8_t *schedule,
+	uint8_t unit,
+	uint64_t *roles,
+	uint8_t *rest
+);
+// A category's target rating (s8): its load (0-25), the team's coaching rating, the form input, 50,
+// the floor, the condition factor, the player and the category.
+typedef char (*WeeklyTargetFn)(
+	char load,
+	char coaching,
+	char form,
+	char ceiling,
+	char floor,
+	float condition,
+	uint8_t *player,
+	uint8_t category
+);
 // A schedule: SCHEDULE_DAYS records of SCHEDULE_DAY_SIZE bytes, each holding SCHEDULE_SLOTS u16
 // session IDs from SCHEDULE_SESSIONS_AT (the training_sessions.jsb IDs; 11 is Team Rest).
 typedef uint8_t *(*WeekScheduleFn)(uint8_t *manager, uint8_t *team, const uint32_t *weekStart);

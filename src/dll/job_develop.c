@@ -94,7 +94,6 @@ static const char *checkPlayer(const uint8_t *person, const uint8_t *player);
 static bool daysToDevelopment(const uint8_t *person, unsigned *days);
 static bool simulateSeed(Simulation *sim, uint32_t seed, unsigned months);
 static void restoreValues(Simulation *sim);
-static void addDays(uint8_t *date, int days);
 static void planInjuries(Simulation *sim);
 static void swapInjuries(Simulation *sim, bool dropHealed, InjuryList *list);
 static bool restoreInjuries(const InjuryList *list);
@@ -103,8 +102,13 @@ static bool recordRow(Simulation *sim, uint32_t seed, unsigned month);
 static bool writeAverages(Simulation *sim);
 
 // Finds a player the routine can develop; on failure writes the job result and returns false.
-static bool
-findPlayer(uint32_t uniqueId, uint8_t **person, uint8_t **player, char *name, size_t size) {
+bool develop_findPlayer(
+	uint32_t uniqueId,
+	uint8_t **person,
+	uint8_t **player,
+	char *name,
+	size_t size
+) {
 	PeopleIndex people;
 	if (!database_loadPeople(&people)) {
 		job_writeResult("error: cannot read the people list; is a save loaded?");
@@ -166,7 +170,7 @@ void jobs_getDevelopment(const Job *job) {
 	uint8_t *person = NULL;
 	uint8_t *player = NULL;
 	char name[PLAYER_NAME_LENGTH];
-	if (!findPlayer(job->personId, &person, &player, name, sizeof name)) {
+	if (!develop_findPlayer(job->personId, &person, &player, name, sizeof name)) {
 		return;
 	}
 	wchar_t path[HARNESS_PATH_LENGTH];
@@ -223,7 +227,7 @@ void jobs_develop(const Job *job) {
 	uint8_t *person = NULL;
 	uint8_t *player = NULL;
 	char name[PLAYER_NAME_LENGTH];
-	if (!findPlayer(job->personId, &person, &player, name, sizeof name)) {
+	if (!develop_findPlayer(job->personId, &person, &player, name, sizeof name)) {
 		return;
 	}
 	char error[160] = "";
@@ -431,7 +435,7 @@ static void playMonth(Simulation *sim, unsigned month, unsigned days, uint64_t *
 	memcpy(start, date, sizeof start);
 	for (unsigned k = 0; k < count; ++k) {
 		memcpy(date, start, sizeof start);
-		addDays(date, (int)((2 * k + 1) * days / (2 * count)));
+		develop_addDays(date, (int)((2 * k + 1) * days / (2 * count)));
 		updateFitness(sim->player);
 		uint16_t sharpness = sharpness_afterMatch(
 			memory_loadU16(sim->player + PLAYER_SHARPNESS),
@@ -493,7 +497,7 @@ static bool simulateSeed(Simulation *sim, uint32_t seed, unsigned months) {
 		if (played) {
 			playMonth(sim, month, days, &random);
 		}
-		addDays(game_address(RVA_CURRENT_DATE), (int)days);
+		develop_addDays(game_address(RVA_CURRENT_DATE), (int)days);
 		if (played) {
 			updateFitness(sim->player); // the days since the last match
 		}
@@ -540,20 +544,24 @@ static const struct {
 	{PLAYER_FITNESS_STATE, 6},
 };
 
+void develop_restoreFields(uint8_t *player, const uint8_t *original) {
+	for (size_t i = 0; i < sizeof restoredFields / sizeof restoredFields[0]; ++i) {
+		size_t offset = restoredFields[i].offset;
+		memcpy(player + offset, original + offset, restoredFields[i].size);
+	}
+}
+
 // Puts the simulated fields back as they were when the job started, so every seed starts with the
 // same ratings, abilities, progress, build, reputation, personality and age.
 static void restoreValues(Simulation *sim) {
-	for (size_t i = 0; i < sizeof restoredFields / sizeof restoredFields[0]; ++i) {
-		size_t offset = restoredFields[i].offset;
-		memcpy(sim->player + offset, sim->original + offset, restoredFields[i].size);
-	}
+	develop_restoreFields(sim->player, sim->original);
 	// The development file's fields too, training happiness among them: the routine updates it.
 	developmentFile_restore(sim->player, &sim->start);
 }
 
 // Moves a date (u16 day of year from 1 | other bits, u16 year) by `days`, keeping the bits above
 // the day.
-static void addDays(uint8_t *date, int days) {
+void develop_addDays(uint8_t *date, int days) {
 	uint16_t field = memory_loadU16(date);
 	int year = memory_loadU16(date + 2);
 	int day = (field & DAY_MASK) + days;
@@ -598,7 +606,7 @@ static void planInjuries(Simulation *sim) {
 	for (size_t i = 0; i < windows; ++i) {
 		uint8_t *injury = sim->planned[i];
 		memcpy(injury + INJURY_START, sim->startDate, 4);
-		addDays(injury + INJURY_START, sim->values->injuryStart[i]);
+		develop_addDays(injury + INJURY_START, sim->values->injuryStart[i]);
 		memset(injury + INJURY_START + 4, 0xFF, 4); // as in the game's injuries
 		memcpy(injury + INJURY_DAYS, &sim->values->injuryDays[i], 2);
 		injury[INJURY_TYPE] = 1;

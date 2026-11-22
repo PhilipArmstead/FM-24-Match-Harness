@@ -26,6 +26,7 @@ typedef enum JobCommand {
 	JOB_SEED_DEVELOPMENT, // make the game's own next development of a player use a seed
 	JOB_GET_DEVELOPMENT,  // write a player's development inputs ("fm24-development/1")
 	JOB_WATCH_WRITE,      // log the code that writes a field of a player's record (or stop)
+	JOB_PREVIEW_TRAINING, // one week of weekly training per unit: load, target and progress, as a CSV
 } JobCommand;
 
 enum { JOB_TEAM_LENGTH = 256 };
@@ -78,6 +79,22 @@ void jobs_develop(const Job *job);
 void jobs_seedDevelopment(const Job *job);
 void jobs_getDevelopment(const Job *job);
 void jobs_watchWrite(const Job *job);
+void jobs_previewTraining(const Job *job);
+
+// job_develop.c's helpers, shared with preview_training (job_preview.c).
+// Finds a player the routine can develop; on failure writes the job result and returns false.
+bool develop_findPlayer(
+	uint32_t uniqueId,
+	uint8_t **person,
+	uint8_t **player,
+	char *name,
+	size_t size
+);
+// Moves a game date (u16 day of year from 1 | other bits, u16 year) by `days`.
+void develop_addDays(uint8_t *date, int days);
+// Puts back the fields a simulation changes (not the development file's) from `original`, a copy
+// of the player record.
+void develop_restoreFields(uint8_t *player, const uint8_t *original);
 
 // develop's simulation (job_develop.c) of one month for each seed, run on the calling thread with
 // the player's development due now (no training weeks or ageing first), written as develop's CSV.

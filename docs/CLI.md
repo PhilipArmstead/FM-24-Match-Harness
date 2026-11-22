@@ -26,6 +26,7 @@ Exporting or rebuilding needs the human manager's upcoming fixture.
 | `get-player`                   | Yes                                         | Export a player's database values          |
 | `develop`                      | Yes; **changes the game**                   | Simulate a player's training and growth    |
 | `get-development`              | Yes                                         | Export a player's development inputs       |
+| `preview-training`             | Yes; patches game code while it runs        | One week of training: load, target, progress |
 | `seed-development`             | Yes; patches game code until it fires       | Fix the game's next development seed       |
 | `watch-write`                  | Yes; hardware breakpoints until stopped     | Log the code that writes a player field    |
 | `inject-player`                | Only when given a player ID                 | Copy player values into a fixture          |
@@ -551,6 +552,45 @@ coaches) don't export these two, and a file with them is refused.
 
 Not in the file yet: rest (the club's rest list) and position/role/duty
 training.
+
+## Preview a week of training: `preview-training`
+
+```text
+fm24ctl preview-training <person unique ID|development.json> <output.csv>
+```
+
+Runs the game's own weekly training for one week, once for each training unit
+(offensive, defensive and goalkeeping: the viewer's Attackers, Defenders and
+Goalkeepers), and writes what it did to each of the 11 training categories. A
+development file's values are applied first, and its `schedule.week1` is the
+week trained (without one, the club's own schedule); `develop`'s other planning
+entries are ignored. The player's values are put back afterwards. It pauses the
+game's threads while it runs, as `develop` does, but trains one week instead of
+developing, so it is quick. The viewer's Training tab calls it from the
+Schedule's **Preview one week** button.
+
+The CSV has one row per unit (0 offensive, 1 defensive, 2 goalkeeping) and
+category (in the order of the file's `training_progress` fields):
+
+| Column | Meaning |
+| --- | --- |
+| `seed` | the seed whose week rated the category, or -1 if no seed did |
+| `raw_load` | the weekly load before rounding and clamping |
+| `load` | the load the game uses: rounded, clamped to 0-25 |
+| `target` | the rating progress moves toward (-100 to 50) |
+| `before`, `after` | progress at the start, and after the week (-100 to 50) |
+| `flags` | which values are capped or clamped: 1 load above 25, 2 load below 0, 4 target at the top of its input's range (25, or load + 6), 8 at the bottom (0, or load - 10), 16 progress at its cap of 50, 32 at its floor |
+
+The game skips GK Shot Stopping, GK Handling and Defending at random each week
+(one in eight for outfield players, one in three for goalkeepers), so each unit
+is run with seeds 1, 2, ... up to 16 until all three have been rated. A category
+no seed rated has `seed` -1, and only its load is meaningful. The unit is
+forced on the weekly load's call; which categories the load covers still
+follows the player's own position (knowledge base, section 6, step 1), so a
+unit other than the player's is a what-if on the sessions' tiers only. Target
+flags compare `target` with the target at the
+nearest limit of the input, so a target that lands exactly there by chance is
+flagged too.
 
 ## Seed the game's own development: `seed-development`
 

@@ -23,6 +23,10 @@
 //       the player's monthly training and development, simulated in the game (reload afterwards),
 //       averaged over the seeds unless broken down; a development file's values are applied first
 //       and put back afterwards
+//   fm24ctl preview-training <person unique ID|development.json> <output.csv>
+//       one week of the game's weekly training for each unit (offensive, defensive, goalkeeping):
+//       load, target and progress per category, with the capped values flagged; a development
+//       file's values are applied first and put back afterwards
 //   fm24ctl seed-development <person unique ID> <seed> [<seeds> <output.csv>]
 //       the game's own next development of that player draws from `seed`, as develop's does;
 //       with seeds, develop's simulation of that development is run first, at the same moment
@@ -62,6 +66,7 @@ static const char usage[] =
 	"  fm24ctl get-development <person unique ID> [output.json]\n"
 	"  fm24ctl develop <person unique ID|development.json> <months> <seeds> <output.csv>\n"
 	"      [--per-seed-breakdown]\n"
+	"  fm24ctl preview-training <person unique ID|development.json> <output.csv>\n"
 	"  fm24ctl seed-development <person unique ID> <seed> [<seeds> <output.csv>]\n"
 	"  fm24ctl watch-write <person unique ID> <offset> | stop\n"
 	"  fm24ctl inject-player <input.json> <home|away>.player[N]\n"
@@ -108,6 +113,7 @@ int wmain(int argc, wchar_t **argv) {
 		{L"get-player", commands_getPlayer},
 		{L"develop", commands_develop},
 		{L"get-development", commands_getDevelopment},
+		{L"preview-training", commands_previewTraining},
 		{L"seed-development", commands_seedDevelopment},
 		{L"watch-write", commands_watchWrite},
 		{L"inject-player", commands_injectPlayer},

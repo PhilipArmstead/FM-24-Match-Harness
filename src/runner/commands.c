@@ -424,6 +424,56 @@ int commands_developWithResult(int argc, wchar_t **argv, char *result, size_t re
 	return client_succeeded(result) ? EXIT_OK : EXIT_FAILED;
 }
 
+int commands_previewTraining(int argc, wchar_t **argv) {
+	char result[CLIENT_RESULT_LENGTH];
+	return commands_previewTrainingWithResult(argc, argv, result, sizeof result);
+}
+
+int commands_previewTrainingWithResult(int argc, wchar_t **argv, char *result, size_t resultSize) {
+	char person[16];
+	Path output;
+	bool fromFile = argc == 4 && files_hasExtension(argv[2], L".json");
+	// The DLL checks the file's values in full.
+	bool valid = argc == 4 && (fromFile || parsePersonId(argv[2], person, sizeof person)) &&
+							 files_hasExtension(argv[3], L".csv");
+	if (!valid) {
+		(void)snprintf(result, resultSize, "Preview requires a player and a .csv output.");
+		fprintf(
+			stderr, "usage: fm24ctl preview-training <person unique ID|development.json> <output.csv>\n"
+		);
+		return EXIT_USAGE;
+	}
+	ByteBuffer values = {0};
+	if (fromFile && !readDevelopmentFile(argv[2], person, sizeof person, &values)) {
+		(void)snprintf(result, resultSize, "Cannot read the development file.");
+		buffer_free(&values);
+		return EXIT_FAILED;
+	}
+	if (!absolutePath(argv[3], &output)) {
+		(void)snprintf(result, resultSize, "Cannot resolve the output path.");
+		buffer_free(&values);
+		return EXIT_FAILED;
+	}
+	char job[JOB_LENGTH];
+	int length = snprintf(
+		job, sizeof job, "command=preview_training\nperson=%s\noutput=%s\n", person, output.utf8
+	);
+	if (fromFile && length > 0 && (size_t)length < sizeof job) {
+		(void)snprintf(
+			job + length, sizeof job - (size_t)length, "values=%s\n", buffer_string(&values)
+		);
+	}
+	buffer_free(&values);
+	(void)snprintf(
+		result, resultSize, "Cannot preview; FM24 must be running and idle. See harness.log."
+	);
+	if (!client_submit(job, CLIENT_LONG_TIMEOUT_MS, result, resultSize)) {
+		return EXIT_FAILED;
+	}
+	printf("%s\n", result);
+	return client_succeeded(result) ? EXIT_OK : EXIT_FAILED;
+}
+
 int commands_seedDevelopment(int argc, wchar_t **argv) {
 	char person[16];
 	char seed[16];

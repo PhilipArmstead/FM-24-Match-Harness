@@ -1543,6 +1543,11 @@ static void checkDevelopmentFiles(HWND window, WindowState *state) {
 	ASSERT_BOOL_EQ(text != NULL, true);
 	if (text) {
 		memcpy(text, buffer_string(&expected), expected.length + 1);
+		// A checkout with core.autocrlf turns the sample's line feeds into CRLFs; the writer emits LFs.
+		char *end = text;
+		for (const char *in = text; (*end = *in) != '\0'; ++in) {
+			end += *in != '\r';
+		}
 		ASSERT_BOOL_EQ(cutText(text, "  // Exported on day 186 of 2023 (game date).\n"), true);
 		ASSERT_BOOL_EQ(cutText(text, "  \"source\": \"Omari Kellyman\",\n"), true);
 		ASSERT_BOOL_EQ(cutText(text, "; develops on day 11 of each month"), true);
