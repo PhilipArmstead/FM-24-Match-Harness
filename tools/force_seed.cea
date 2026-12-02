@@ -5,18 +5,21 @@
   harness's rng_seedThread does (src/dll/rng.c). Both are needed: the pre-match draws
   come from the thread's PCG, not from the seed passed to init_from_fixture.
 
-  Set forceSeed and forceHomeTeamId (the home team's unique ID from
-  fm24ctl list-teams; 0 = every build, AI fixtures included) before kick-off.
-  It matches the ID, not a pointer: fixtures are reallocated and loading a save
-  moves the teams. forceHits counts the builds that were forced.
+  Set forceSeed and forceTeamId (your team's unique ID from fm24ctl list-teams;
+  0 = off) before kick-off. Every fixture with that team, home or away, is
+  forced. It matches the ID, not a pointer: fixtures are reallocated and loading a
+  save moves the teams. forceHits counts the builds that were forced.
 
   A second hook reseeds the PCG again when the human's match is played
   (sub_140245820, the instant-result loop; forcePlays counts them). That loop makes the
   AI's pre-match and in-match decisions outside GAME_MATCH__Run, from the playing
   thread's PCG, so with only the build forced the result diverged between replays.
-  It matches the match's own seed, which only a forced build has. }
+  It matches the match's own seed, which only a forced build has; lastMatch keeps
+  that match's address (its RNG state, at +E3D0, compares with run's rng_final). }
 
 [ENABLE]
+assert("fm.exe"+34F7EC6, 66 0F 57 C0 66 0F 29 45 A0) // refuses other game builds
+assert("fm.exe"+245820, 41 57 41 56 41 55)
 alloc(newmem,$200,"fm.exe"+34F7EC6)
 alloc(vars,$20,"fm.exe"+34F7EC6) // its own block: code can never run into the variables
 label(instantPlay)
@@ -24,24 +27,29 @@ label(apply)
 label(skip)
 label(return)
 label(forceSeed)
-label(forceHomeTeamId)
+label(forceTeamId)
 label(forceHits)
 label(apply2)
 label(skip2)
 label(return2)
 label(forcePlays)
+label(lastMatch)
 registersymbol(forceSeed)
-registersymbol(forceHomeTeamId)
+registersymbol(forceTeamId)
 registersymbol(forceHits)
 registersymbol(forcePlays)
+registersymbol(lastMatch)
 
 newmem:
   // rax, rcx and rdx are overwritten before the original code reads them again
-  mov eax,[forceHomeTeamId]
+  mov eax,[forceTeamId]
   test eax,eax
-  jz apply
+  jz skip
   mov rcx,[r15+8]   // fixture's home team
   cmp eax,[rcx+0C]  // TEAM_UNIQUE_ID
+  je apply
+  mov rcx,[r15+10]  // away team
+  cmp eax,[rcx+0C]
   jne skip
 apply:
   mov edi,[forceSeed]
@@ -71,6 +79,7 @@ instantPlay:
   cmp r10d,[rax+20] // MATCH_SEED
   jne skip2
 apply2:
+  mov [lastMatch],rax
   mov r10d,["fm.exe"+638EEC0] // TlsIndex
   mov rax,gs:[58]
   mov r10,[rax+r10*8]
@@ -91,12 +100,14 @@ skip2:
 vars:
 forceSeed:
   dd 0
-forceHomeTeamId:
+forceTeamId:
   dd 0
 forceHits:
   dd 0
 forcePlays:
   dd 0
+lastMatch:
+  dq 0
 
 "fm.exe"+34F7EC6:
   jmp newmem
@@ -115,8 +126,9 @@ return2:
   db 41 57 41 56 41 55
 
 unregistersymbol(forceSeed)
-unregistersymbol(forceHomeTeamId)
+unregistersymbol(forceTeamId)
 unregistersymbol(forceHits)
 unregistersymbol(forcePlays)
+unregistersymbol(lastMatch)
 dealloc(newmem)
 dealloc(vars)
