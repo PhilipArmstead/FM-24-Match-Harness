@@ -27,6 +27,7 @@ Exporting or rebuilding needs the human manager's upcoming fixture.
 | `develop`                      | Yes; **changes the game**                   | Simulate a player's training and growth    |
 | `get-development`              | Yes                                         | Export a player's development inputs       |
 | `preview-training`             | Yes; patches game code while it runs        | One week of training: load, target, progress |
+| `training-talks`               | Yes; changes the save                       | Praise/criticise a club's players          |
 | `seed-development`             | Yes; patches game code until it fires       | Fix the game's next development seed       |
 | `watch-write`                  | Yes; hardware breakpoints until stopped     | Log the code that writes a player field    |
 | `inject-player`                | Only when given a player ID                 | Copy player values into a fixture          |
@@ -379,7 +380,7 @@ the first month.
 | `personality.<trait>` (8) | 1–20 |
 | `date_of_birth.day`, `date_of_birth.year` | day of the year from 1, and the year |
 | `training_happiness` | −100 to 100 (only if the player has a training happiness record) |
-| `training_happiness.unknown_08` | the last change to `training_happiness` (new − old), as the bits of an `s16` |
+| `training_happiness.unknown_08` | the record's age counter, as the bits of an `s16`: set to the last change to `training_happiness` (new − old), then lowered by 1 a day while it is 2 or more |
 | `last_development.gains`, `last_development.other_gains` | `s16`; rating points from the last development |
 | `weak_foot_progress` | 0–65535; the weaker foot gains 1 above 10 × its rating + 500 |
 | `development_period.*` (4) | match points and matches since the last development (`total`, `count`), moved to `last_total`, `last_count` on the development day, which then bands `last_total` |
@@ -591,6 +592,44 @@ unit other than the player's is a what-if on the sessions' tiers only. Target
 flags compare `target` with the target at the
 nearest limit of the input, so a target that lands exactly there by chance is
 flagged too.
+
+## Training talks: `training-talks`
+
+```text
+fm24ctl training-talks <team ID or club name> [--dry-run]
+```
+
+For every player under contract with your club (U21 and U18 players
+included), it works out the training talk the game's evaluator would accept,
+holds it through the game's own quick chat and prints a table. It only
+considers the talks the game offers at the time (the Praise and Criticise
+buttons on the player's individual training screen); how often you've praised
+or criticised a player in the last 30 days still counts against the talk, as
+the game's own rules say. With `--dry-run` it only
+plans: nothing in the game changes. It only runs for the club you manage. A
+held talk changes the save like
+one you'd hold yourself: save a copy first.
+
+The inputs are the game's own: each player's two base scores (personality,
+Man Management, how much he likes you, shared history), the decimal training
+rating, how often you've praised or criticised him in the last 30 days, and
+what each greeting gesture would add. The rules that combine them are in the
+knowledge base (section 22).
+
+| Column | Meaning |
+| --- | --- |
+| `Rating` | the decimal training rating (0.00: none yet; the whole-number rating is used instead) |
+| `Talk` | `praise` or `criticise`; `none` if no talk is predicted to be accepted |
+| `Gesture` | the greeting gesture to pick, or `none`; a gesture is only suggested when it changes the reply |
+| `Back down` | `yes`: he is expected to push back, so pick the top option (back down) |
+| `Reply` | `positive`, or `questions*`: he accepts but questions it (its effect isn't measured yet) |
+| `Accept/resist` | the predicted scores the reply compares (positive when the first is at least the second) |
+| `Held` | without `--dry-run`: the player's actual reply and its line id, or why the talk wasn't held |
+
+The plan prefers, in order: a reply that's positive straight away, praise
+followed by backing down, then an acceptance that questions the talk.
+Backing down is modelled on one validated case; a second, unexplained case
+added far less, so treat `Back down` rows as less certain.
 
 ## Seed the game's own development: `seed-development`
 

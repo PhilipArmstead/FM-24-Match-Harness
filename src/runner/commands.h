@@ -30,6 +30,7 @@ int commands_developWithResult(int argc, wchar_t **argv, char *result, size_t re
 int commands_previewTraining(int argc, wchar_t **argv);
 // As above, also returning the outcome line for the viewer.
 int commands_previewTrainingWithResult(int argc, wchar_t **argv, char *result, size_t resultSize);
+int commands_trainingTalks(int argc, wchar_t **argv);
 int commands_seedDevelopment(int argc, wchar_t **argv);
 int commands_getDevelopment(int argc, wchar_t **argv);
 // As above, also returning the outcome line for the viewer.

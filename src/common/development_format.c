@@ -79,7 +79,8 @@ const DevelopmentField developmentFields[DEVELOPMENT_FIELD_COUNT] = {
 	[DEVELOPMENT_BIRTH_YEAR] = {"date_of_birth.year", DEVELOPMENT_U16, 1900, 2100, 0, false, NULL},
 	[DEVELOPMENT_TRAINING_HAPPINESS] =
 		{"training_happiness", DEVELOPMENT_S8, -100, 100, 0, true, "-100 to 100"},
-	// The last change to training_happiness (new - old, as s16), written with it (sub_143923980).
+	// The record's age counter (s16): set to the last change to training_happiness
+	// (new - old) by sub_143923980, then lowered by 1 a day while >= 2 (sub_144B7B780).
 	[DEVELOPMENT_HAPPINESS_CHANGE] = {"training_happiness.unknown_08",
 		DEVELOPMENT_U16,
 		0,

@@ -1,0 +1,81 @@
+// Logs press-conference reaction events (sub_157C44460, tag 2) and every morale change call
+// sub_1421A9200(player, team, delta) (tag 1). Ring of 256 x 32-byte entries at mlLog+40, count at mlLog.
+// Entry: +0 tag, +1 delta/type, +2 morale-before/strength, +8 player/event, +10 team/person, +18 return address.
+[ENABLE]
+alloc(mlCode,$1024,"fm.exe"+21A9200)
+alloc(mlLog,$8256,"fm.exe"+21A9200)
+alloc(evCode,$512,157C44460)
+label(mlRet)
+label(evRet)
+registersymbol(mlLog)
+
+mlCode:
+  push rax
+  push r10
+  mov eax,[mlLog]
+  inc dword ptr [mlLog]
+  and eax,FF
+  shl eax,5
+  lea r10,[mlLog+40] // RIP-relative; never [mlLog+rax+40] (truncated to 32 bits)
+  add rax,r10
+  mov byte ptr [rax],1
+  mov [rax+1],r8b
+  movzx r10d,byte ptr [rcx+25F]
+  mov [rax+2],r10b
+  mov [rax+8],rcx
+  mov [rax+10],rdx
+  mov r10,[rsp+10]
+  mov [rax+18],r10
+  pop r10
+  pop rax
+  push r15
+  push r14
+  push rsi
+  push rdi
+  jmp mlRet
+
+evCode:
+  push rax
+  push r10
+  mov eax,[mlLog]
+  inc dword ptr [mlLog]
+  and eax,FF
+  shl eax,5
+  lea r10,[mlLog+40]
+  add rax,r10
+  mov byte ptr [rax],2
+  movzx r10d,byte ptr [rcx+20]
+  mov [rax+1],r10b
+  movzx r10d,byte ptr [rcx+21]
+  mov [rax+2],r10b
+  mov [rax+8],rcx
+  mov r10,[rcx+18]
+  mov [rax+10],r10
+  mov r10,[rsp+10]
+  mov [rax+18],r10
+  pop r10
+  pop rax
+  push r15
+  push r14
+  push r13
+  jmp evRet
+
+"fm.exe"+21A9200:
+  jmp mlCode
+  nop
+mlRet:
+
+157C44460:
+  jmp evCode
+  nop
+evRet:
+
+[DISABLE]
+"fm.exe"+21A9200:
+  db 41 57 41 56 56 57
+157C44460:
+  db 41 57 41 56 41 55
+unregistersymbol(mlLog)
+dealloc(mlCode)
+dealloc(evCode)
+dealloc(mlLog)

@@ -1,0 +1,105 @@
+{ Cheat Engine auto-assemble: log one praise/criticise training evaluation (sub_144D08770).
+
+  pfLog layout (overwritten by each evaluation; +0 counts them):
+    +00 count   +04 A0 (ebx)    +08 R0 (eax)       +10 player (r13)   +18 manager (rsi)
+    +20 f float (training rating; stays 0 outside cntx 328)
+    +24 A after S   +28 R after S   +2C reason word after S
+    +30 A final (pre-bonus/tone)   +34 R final (incl. negative tone)   +38 A + bonus + positive tone
+    +3C outcome byte (1 positive, 2 accepts/questions, 3 rejects)   +3D severity byte   +3E reason word
+    +40 topic word (a6+1EC)   +42 a4+137 byte   +43 disagree flag (rbp+A8)
+  Through the MCP, run the body without [ENABLE]/[DISABLE]; restore with the [DISABLE] db lines. }
+
+[ENABLE]
+alloc(pfCode,$400,"fm.exe"+4D08770)
+alloc(pfLog,$80,"fm.exe"+4D08770)
+label(pfRet1)
+label(pfRet2)
+label(pfRet3)
+label(pfRet4)
+label(pfHook1)
+label(pfHook2)
+label(pfHook3)
+label(pfHook4)
+registersymbol(pfLog)
+
+pfCode:
+pfHook1: // after both base scores: ebx = A0, eax = R0
+  inc dword ptr [pfLog]
+  mov [pfLog+4],ebx
+  mov [pfLog+8],eax
+  mov [pfLog+10],r13
+  mov [pfLog+18],rsi
+  mov dword ptr [pfLog+20],0
+  mov [rbp+A8],eax
+  jmp pfRet1
+
+pfHook2: // after sub_1438CD8B0: xmm0 = f
+  movss [pfLog+20],xmm0
+  xorps xmm1,xmm1
+  ucomiss xmm0,xmm1
+  jmp pfRet2
+
+pfHook3: // after sub_144CF3B50 (a no-op for cntx 328)
+  push rax
+  mov eax,[rbp+B4]
+  mov [pfLog+24],eax
+  mov eax,[rbp+C4]
+  mov [pfLog+28],eax
+  movzx eax,word ptr [rbp+C2]
+  mov [pfLog+2C],eax
+  pop rax
+  mov r14d,[rbp+B4]
+  jmp pfRet3
+
+pfHook4: // just before the a6+1C0/1C4 writes
+  mov [pfLog+30],r13d
+  mov [pfLog+34],edi
+  mov [pfLog+38],r12d
+  mov al,[rbp+63]
+  mov [pfLog+3C],al
+  mov al,[rbp+64]
+  mov [pfLog+3D],al
+  mov [pfLog+3E],r15w
+  mov al,[r8+89]
+  mov [pfLog+42],al
+  mov al,[rbp+A8]
+  mov [pfLog+43],al
+  mov rax,[rbp+1E8]
+  push rcx
+  movzx ecx,word ptr [rax+1EC]
+  mov [pfLog+40],cx
+  pop rcx
+  jmp pfRet4
+
+"fm.exe"+4D08891:
+  jmp pfHook1
+  nop
+pfRet1:
+
+"fm.exe"+4D088EF:
+  jmp pfHook2
+  nop
+pfRet2:
+
+"fm.exe"+4D09392:
+  jmp pfHook3
+  nop 2
+pfRet3:
+
+"fm.exe"+4D09807:
+  jmp pfHook4
+  nop 2
+pfRet4:
+
+[DISABLE]
+"fm.exe"+4D08891:
+  db 89 85 A8 00 00 00
+"fm.exe"+4D088EF:
+  db 0F 57 C9 0F 2E C1
+"fm.exe"+4D09392:
+  db 44 8B B5 B4 00 00 00
+"fm.exe"+4D09807:
+  db 48 8B 85 E8 01 00 00
+unregistersymbol(pfLog)
+dealloc(pfCode)
+dealloc(pfLog)

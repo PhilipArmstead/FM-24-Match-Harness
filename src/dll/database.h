@@ -32,6 +32,13 @@ uint8_t *database_findPerson(const PeopleIndex *index, uint32_t uniqueId);
 // The first human manager's (db::HUMAN_NON_PLAYER) current team, or NULL.
 uint8_t *database_findHumanTeam(void);
 
+// The same manager's complete object (the evaluator of training talks takes it), and his team in
+// `team`; NULL if there is none.
+uint8_t *database_findHumanManager(uint8_t **team);
+
+// The same manager as the person in the people list (the game's references point at it).
+uint8_t *database_findHumanPerson(void);
+
 // The player record (db::ACTUAL_PLAYER or db::ACTUAL_PLAYER_AND_NON_PLAYER) that `person` is part
 // of, found through the object's RTTI, or NULL if the person is not a player.
 uint8_t *database_playerRecord(const uint8_t *person);

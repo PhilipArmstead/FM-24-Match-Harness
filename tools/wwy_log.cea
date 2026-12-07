@@ -1,0 +1,155 @@
+{ Cheat Engine auto-assemble: log Working with Youngsters (WwY) in the monthly routine (sub_144F70400)
+  and count COACH_FEEDBACK_ON_PLAYER_NEWS_ITEM calls (sub_144F7E0D0). FM24 Steam build, image base 0x140000000.
+  Notes: knowledge-base/FM24 Working with Youngsters — Reverse Engineering Notes.md, section 2.
+
+  wwyLog layout (dwords unless noted):
+    +00 site A reached (own players, good progress: WwY read at fm.exe+4F7CD0A)
+    +04 site A roll passed (rand(15) < WwY)
+    +08 site B reached (loanees: WwY read at fm.exe+4F7D8F9)
+    +0C site B roll passed
+    +10 news items a5=0 a6=0 (own player, praise)   +14 a5=1 a6=0 (declining)
+    +18 a5=0 a6=1 (loanee)                            +1C a5=1 a6=1
+    +20 force: 0 = use the real WwY, else the value every read returns (1-20)
+    +24 last raw WwY at A   +28 last raw WwY at B   +30 last staff at A (qword)   +38 last staff at B (qword)
+    +40 news ring index
+    +80..+FF  site A reporters: 8 slots of {staff qword, raw WwY dword, times reached dword}
+    +100..    news ring: 32 entries of {staff, player, return address, a5 | a6<<1} (qwords)
+  Through the MCP, run the body without [ENABLE]/[DISABLE]; restore with the [DISABLE] db lines. }
+
+[ENABLE]
+alloc(wwyCode,$800,"fm.exe"+4F7CD0A)
+alloc(wwyLog,$800,"fm.exe"+4F7CD0A)
+label(hookA)
+label(lpA)
+label(newA)
+label(fndA)
+label(doneA)
+label(retAj)
+label(retA)
+label(cmpA)
+label(failA)
+label(hookB)
+label(retBj)
+label(retB)
+label(cmpB)
+label(failB)
+label(newsH)
+registersymbol(wwyLog)
+
+wwyCode:
+hookA: // rax, rcx are overwritten by the next instructions
+  movsx esi,byte ptr [r12+24]
+  lock inc dword ptr [wwyLog]
+  mov [wwyLog+24],esi
+  mov [wwyLog+30],r12
+  lea rcx,[wwyLog+80]
+lpA:
+  mov rax,[rcx]
+  cmp rax,r12
+  je fndA
+  test rax,rax
+  je newA
+  add rcx,10
+  lea rax,[wwyLog+100]
+  cmp rcx,rax
+  jb lpA
+  jmp doneA
+newA:
+  mov [rcx],r12
+  mov [rcx+8],esi
+fndA:
+  lock inc dword ptr [rcx+C]
+doneA:
+  cmp dword ptr [wwyLog+20],0
+  je retAj
+  mov esi,[wwyLog+20]
+retAj:
+  jmp retA
+
+cmpA:
+  cmp eax,esi
+  jge failA
+  lock inc dword ptr [wwyLog+4]
+  jmp fm.exe+4F7CDAA
+failA:
+  jmp fm.exe+4F7D385
+
+hookB:
+  movsx r15d,byte ptr [rbx+24]
+  lock inc dword ptr [wwyLog+8]
+  mov [wwyLog+28],r15d
+  mov [wwyLog+38],rbx
+  cmp dword ptr [wwyLog+20],0
+  je retBj
+  mov r15d,[wwyLog+20]
+retBj:
+  jmp retB
+
+cmpB:
+  mov r13,[rbp+6A0]
+  cmp eax,r15d
+  jge failB
+  lock inc dword ptr [wwyLog+C]
+  jmp fm.exe+4F7D9A2
+failB:
+  jmp fm.exe+4F7D3A3
+
+newsH: // entry of sub_144F7E0D0: rcx club, rdx staff, r8 player; a5 [rsp+28], a6 [rsp+30]
+  movzx r10d,byte ptr [rsp+28]
+  movzx r11d,byte ptr [rsp+30]
+  shl r11d,1
+  or r10d,r11d
+  lea rax,[wwyLog]
+  lock inc dword ptr [rax+r10*4+10]
+  mov r11d,[rax+40]
+  and r11d,1F
+  shl r11d,5
+  lea r11,[rax+r11+100]
+  mov [r11],rdx
+  mov [r11+8],r8
+  mov rax,[rsp]
+  mov [r11+10],rax
+  mov [r11+18],r10
+  lea rax,[wwyLog]
+  lock inc dword ptr [rax+40]
+  push r15
+  push r14
+  push r13
+  push r12
+  jmp fm.exe+4F7E0D8
+
+fm.exe+4F7CD0A:
+  jmp hookA
+  nop
+retA:
+
+fm.exe+4F7CDA2:
+  jmp cmpA
+  nop 3
+
+fm.exe+4F7D8F9:
+  jmp hookB
+retB:
+
+fm.exe+4F7D992:
+  jmp cmpB
+  nop B
+
+fm.exe+4F7E0D0:
+  jmp newsH
+  nop 3
+
+[DISABLE]
+fm.exe+4F7CD0A:
+  db 41 0F BE 74 24 24
+fm.exe+4F7CDA2:
+  db 39 F0 0F 8D DB 05 00 00
+fm.exe+4F7D8F9:
+  db 44 0F BE 7B 24
+fm.exe+4F7D992:
+  db 44 39 F8 4C 8B AD A0 06 00 00 0F 8D 01 FA FF FF
+fm.exe+4F7E0D0:
+  db 41 57 41 56 41 55 41 54
+unregistersymbol(wwyLog)
+dealloc(wwyCode)
+dealloc(wwyLog)

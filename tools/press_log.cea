@@ -1,0 +1,1076 @@
+{ Cheat Engine auto-assemble: log press-conference effect calls made while a conference is processed
+  (sub_14350BBF0 and the calls into it). Each patched call site jumps to a stub that records a 0x80-byte
+  entry in pcLog, then continues into the real target. pcLog+0 = entries written; entries start at pcLog+0x40,
+  1024-entry ring. Entry: +00 return address (call site + 5)  +08 target  +10 rcx  +18 rdx  +20 r8  +28 r9
+  +30..+48 stack args 5-8  +50 sequence.
+  Expected-answer hook (tag 0xEA): +00 = 0xEA  +08 eax (expected answer)  +10 r14 (reactor)  +18 r13 (question)
+  +20 r12 (template)  +28 dword [r13+0xB0] (answer given).
+  Generated from IDA; through the MCP, run the body without [ENABLE]/[DISABLE]. }
+
+[ENABLE]
+alloc(pcCode,$8192,"fm.exe"+350BBF0)
+alloc(pcLog,$131200,"fm.exe"+350BBF0)
+label(pcCommon)
+label(pcEaHook)
+label(pcEaRet)
+registersymbol(pcLog)
+
+label(pcS000)
+label(pcS001)
+label(pcS002)
+label(pcS003)
+label(pcS004)
+label(pcS005)
+label(pcS006)
+label(pcS007)
+label(pcS008)
+label(pcS009)
+label(pcS010)
+label(pcS011)
+label(pcS012)
+label(pcS013)
+label(pcS014)
+label(pcS015)
+label(pcS016)
+label(pcS017)
+label(pcS018)
+label(pcS019)
+label(pcS020)
+label(pcS021)
+label(pcS022)
+label(pcS023)
+label(pcS024)
+label(pcS025)
+label(pcS026)
+label(pcS027)
+label(pcS028)
+label(pcS029)
+label(pcS030)
+label(pcS031)
+label(pcS032)
+label(pcS033)
+label(pcS034)
+label(pcS035)
+label(pcS036)
+label(pcS037)
+label(pcS038)
+label(pcS039)
+label(pcS040)
+label(pcS041)
+label(pcS042)
+label(pcS043)
+label(pcS044)
+label(pcS045)
+label(pcS046)
+label(pcS047)
+label(pcS048)
+label(pcS049)
+label(pcS050)
+label(pcS051)
+label(pcS052)
+label(pcS053)
+label(pcS054)
+label(pcS055)
+label(pcS056)
+label(pcS057)
+label(pcS058)
+label(pcS059)
+label(pcS060)
+label(pcS061)
+label(pcS062)
+label(pcS063)
+label(pcS064)
+label(pcS065)
+label(pcS066)
+label(pcS067)
+label(pcS068)
+label(pcS069)
+label(pcS070)
+label(pcS071)
+label(pcS072)
+label(pcS073)
+label(pcS074)
+label(pcS075)
+label(pcS076)
+label(pcS077)
+label(pcS078)
+label(pcS079)
+label(pcS080)
+label(pcS081)
+label(pcS082)
+label(pcS083)
+label(pcS084)
+label(pcS085)
+label(pcS086)
+label(pcS087)
+label(pcS088)
+label(pcS089)
+label(pcS090)
+label(pcS091)
+label(pcS092)
+label(pcS093)
+label(pcS094)
+label(pcS095)
+label(pcS096)
+label(pcS097)
+label(pcS098)
+label(pcS099)
+label(pcS100)
+label(pcS101)
+label(pcS102)
+label(pcS103)
+label(pcS104)
+label(pcS105)
+label(pcS106)
+label(pcS107)
+label(pcS108)
+label(pcS109)
+label(pcS110)
+label(pcS111)
+label(pcS112)
+label(pcS113)
+label(pcS114)
+label(pcS115)
+label(pcS116)
+label(pcS117)
+label(pcS118)
+label(pcS119)
+label(pcS120)
+label(pcS121)
+label(pcS122)
+label(pcS123)
+pcCode:
+pcCommon: // r11 = target; [rsp] = return address
+  push rax
+  mov eax,[pcLog]
+  inc dword ptr [pcLog]
+  and eax,3FF
+  shl eax,7
+  lea r10,[pcLog+40] // RIP-relative; [pcLog+rax+40] is truncated to a 32-bit address
+  add rax,r10
+  mov r10,[rsp+8]
+  mov [rax],r10
+  mov [rax+8],r11
+  mov [rax+10],rcx
+  mov [rax+18],rdx
+  mov [rax+20],r8
+  mov [rax+28],r9
+  mov r10,[rsp+30]
+  mov [rax+30],r10
+  mov r10,[rsp+38]
+  mov [rax+38],r10
+  mov r10,[rsp+40]
+  mov [rax+40],r10
+  mov r10,[rsp+48]
+  mov [rax+48],r10
+  mov r10d,[pcLog]
+  mov [rax+50],r10
+  pop rax
+  jmp r11
+
+pcEaHook:
+  push rax
+  push rcx
+  mov ecx,eax
+  mov eax,[pcLog]
+  inc dword ptr [pcLog]
+  and eax,3FF
+  shl eax,7
+  lea r10,[pcLog+40]
+  add rax,r10
+  mov qword ptr [rax],EA
+  mov [rax+8],rcx
+  mov r10,[rbp-8]
+  mov [rax+10],r10
+  mov [rax+18],r13
+  mov [rax+20],r12
+  mov r10d,[r13+B0]
+  mov [rax+28],r10
+  mov r10d,[pcLog]
+  mov [rax+50],r10
+  pop rcx
+  pop rax
+  mov r14,[rbp-8]
+  test r14,r14
+  jmp pcEaRet
+
+pcS000:
+  mov r11,144C906E0
+  jmp pcCommon
+pcS001:
+  mov r11,1435C2750
+  jmp pcCommon
+pcS002:
+  mov r11,1435E6A30
+  jmp pcCommon
+pcS003:
+  mov r11,14352CEA0
+  jmp pcCommon
+pcS004:
+  mov r11,1424D82E0
+  jmp pcCommon
+pcS005:
+  mov r11,1424D82E0
+  jmp pcCommon
+pcS006:
+  mov r11,1424D82E0
+  jmp pcCommon
+pcS007:
+  mov r11,1424D82E0
+  jmp pcCommon
+pcS008:
+  mov r11,1435E7860
+  jmp pcCommon
+pcS009:
+  mov r11,1435E7AA0
+  jmp pcCommon
+pcS010:
+  mov r11,1435E7860
+  jmp pcCommon
+pcS011:
+  mov r11,1435E7AA0
+  jmp pcCommon
+pcS012:
+  mov r11,1424D7DB0
+  jmp pcCommon
+pcS013:
+  mov r11,14241C7D0
+  jmp pcCommon
+pcS014:
+  mov r11,1435E7860
+  jmp pcCommon
+pcS015:
+  mov r11,1435E7AA0
+  jmp pcCommon
+pcS016:
+  mov r11,143605610
+  jmp pcCommon
+pcS017:
+  mov r11,143605610
+  jmp pcCommon
+pcS018:
+  mov r11,143605610
+  jmp pcCommon
+pcS019:
+  mov r11,1442265A0
+  jmp pcCommon
+pcS020:
+  mov r11,14241C7D0
+  jmp pcCommon
+pcS021:
+  mov r11,1434C6130
+  jmp pcCommon
+pcS022:
+  mov r11,143405570
+  jmp pcCommon
+pcS023:
+  mov r11,14358A760
+  jmp pcCommon
+pcS024:
+  mov r11,14214D6C0
+  jmp pcCommon
+pcS025:
+  mov r11,14215A650
+  jmp pcCommon
+pcS026:
+  mov r11,144ADD820
+  jmp pcCommon
+pcS027:
+  mov r11,144AE3990
+  jmp pcCommon
+pcS028:
+  mov r11,144ADD820
+  jmp pcCommon
+pcS029:
+  mov r11,144213C00
+  jmp pcCommon
+pcS030:
+  mov r11,14241C7D0
+  jmp pcCommon
+pcS031:
+  mov r11,144213C00
+  jmp pcCommon
+pcS032:
+  mov r11,1429E9A50
+  jmp pcCommon
+pcS033:
+  mov r11,144AB2E90
+  jmp pcCommon
+pcS034:
+  mov r11,14286BEB0
+  jmp pcCommon
+pcS035:
+  mov r11,14286C9B0
+  jmp pcCommon
+pcS036:
+  mov r11,14286CDD0
+  jmp pcCommon
+pcS037:
+  mov r11,14263A9C0
+  jmp pcCommon
+pcS038:
+  mov r11,1434A3FA0
+  jmp pcCommon
+pcS039:
+  mov r11,1426496D0
+  jmp pcCommon
+pcS040:
+  mov r11,1435E7860
+  jmp pcCommon
+pcS041:
+  mov r11,1435E7AA0
+  jmp pcCommon
+pcS042:
+  mov r11,14286BEB0
+  jmp pcCommon
+pcS043:
+  mov r11,14286C9B0
+  jmp pcCommon
+pcS044:
+  mov r11,14286CDD0
+  jmp pcCommon
+pcS045:
+  mov r11,14263A9C0
+  jmp pcCommon
+pcS046:
+  mov r11,142789B00
+  jmp pcCommon
+pcS047:
+  mov r11,143DCB970
+  jmp pcCommon
+pcS048:
+  mov r11,1434A3FA0
+  jmp pcCommon
+pcS049:
+  mov r11,144210060
+  jmp pcCommon
+pcS050:
+  mov r11,143605430
+  jmp pcCommon
+pcS051:
+  mov r11,1426496D0
+  jmp pcCommon
+pcS052:
+  mov r11,1424D82E0
+  jmp pcCommon
+pcS053:
+  mov r11,1424D82E0
+  jmp pcCommon
+pcS054:
+  mov r11,14241C7D0
+  jmp pcCommon
+pcS055:
+  mov r11,144D35ED0
+  jmp pcCommon
+pcS056:
+  mov r11,1428947D0
+  jmp pcCommon
+pcS057:
+  mov r11,1424D82E0
+  jmp pcCommon
+pcS058:
+  mov r11,14241C7D0
+  jmp pcCommon
+pcS059:
+  mov r11,144226360
+  jmp pcCommon
+pcS060:
+  mov r11,144211960
+  jmp pcCommon
+pcS061:
+  mov r11,144211830
+  jmp pcCommon
+pcS062:
+  mov r11,144226360
+  jmp pcCommon
+pcS063:
+  mov r11,144C906E0
+  jmp pcCommon
+pcS064:
+  mov r11,14358A760
+  jmp pcCommon
+pcS065:
+  mov r11,1428947D0
+  jmp pcCommon
+pcS066:
+  mov r11,143422600
+  jmp pcCommon
+pcS067:
+  mov r11,144F38530
+  jmp pcCommon
+pcS068:
+  mov r11,1428947D0
+  jmp pcCommon
+pcS069:
+  mov r11,143589220
+  jmp pcCommon
+pcS070:
+  mov r11,143F690F0
+  jmp pcCommon
+pcS071:
+  mov r11,143F690F0
+  jmp pcCommon
+pcS072:
+  mov r11,1435E6120
+  jmp pcCommon
+pcS073:
+  mov r11,1435E6120
+  jmp pcCommon
+pcS074:
+  mov r11,1435E6120
+  jmp pcCommon
+pcS075:
+  mov r11,1435E6120
+  jmp pcCommon
+pcS076:
+  mov r11,1435E6120
+  jmp pcCommon
+pcS077:
+  mov r11,1435E6120
+  jmp pcCommon
+pcS078:
+  mov r11,143496600
+  jmp pcCommon
+pcS079:
+  mov r11,1420F7270
+  jmp pcCommon
+pcS080:
+  mov r11,1434B71E0
+  jmp pcCommon
+pcS081:
+  mov r11,14286BCA0
+  jmp pcCommon
+pcS082:
+  mov r11,14263A9C0
+  jmp pcCommon
+pcS083:
+  mov r11,143DF3980
+  jmp pcCommon
+pcS084:
+  mov r11,1434A3FA0
+  jmp pcCommon
+pcS085:
+  mov r11,1434A3FA0
+  jmp pcCommon
+pcS086:
+  mov r11,142164000
+  jmp pcCommon
+pcS087:
+  mov r11,142164000
+  jmp pcCommon
+pcS088:
+  mov r11,143530F30
+  jmp pcCommon
+pcS089:
+  mov r11,144B99240
+  jmp pcCommon
+pcS090:
+  mov r11,1426496D0
+  jmp pcCommon
+pcS091:
+  mov r11,143107880
+  jmp pcCommon
+pcS092:
+  mov r11,1438FD6B0
+  jmp pcCommon
+pcS093:
+  mov r11,14312F610
+  jmp pcCommon
+pcS094:
+  mov r11,1434C6130
+  jmp pcCommon
+pcS095:
+  mov r11,14286BCA0
+  jmp pcCommon
+pcS096:
+  mov r11,1420F7AA0
+  jmp pcCommon
+pcS097:
+  mov r11,1438FE320
+  jmp pcCommon
+pcS098:
+  mov r11,1434D8E50
+  jmp pcCommon
+pcS099:
+  mov r11,1435C2750
+  jmp pcCommon
+pcS100:
+  mov r11,1435E6A30
+  jmp pcCommon
+pcS101:
+  mov r11,144BB9CA0
+  jmp pcCommon
+pcS102:
+  mov r11,1424D82E0
+  jmp pcCommon
+pcS103:
+  mov r11,1424D82E0
+  jmp pcCommon
+pcS104:
+  mov r11,14241C7D0
+  jmp pcCommon
+pcS105:
+  mov r11,1424D82E0
+  jmp pcCommon
+pcS106:
+  mov r11,14241C7D0
+  jmp pcCommon
+pcS107:
+  mov r11,1435E6A30
+  jmp pcCommon
+pcS108:
+  mov r11,143058FF0
+  jmp pcCommon
+pcS109:
+  mov r11,143605610
+  jmp pcCommon
+pcS110:
+  mov r11,14286BCA0
+  jmp pcCommon
+pcS111:
+  mov r11,1435893B0
+  jmp pcCommon
+pcS112:
+  mov r11,143589A60
+  jmp pcCommon
+pcS113:
+  mov r11,1435893B0
+  jmp pcCommon
+pcS114:
+  mov r11,14358A230
+  jmp pcCommon
+pcS115:
+  mov r11,143589F40
+  jmp pcCommon
+pcS116:
+  mov r11,14358A760
+  jmp pcCommon
+pcS117:
+  mov r11,1419C9D00
+  jmp pcCommon
+pcS118:
+  mov r11,144A88340
+  jmp pcCommon
+pcS119:
+  mov r11,144A87BD0
+  jmp pcCommon
+pcS120:
+  mov r11,1428947D0
+  jmp pcCommon
+pcS121:
+  mov r11,14350BBF0
+  jmp pcCommon
+pcS122:
+  mov r11,143509BA0
+  jmp pcCommon
+pcS123:
+  mov r11,143509BA0
+  jmp pcCommon
+
+14350C043:
+  call pcS000
+14350C609:
+  call pcS001
+14350C6B5:
+  call pcS002
+14350C779:
+  call pcS003
+14350C8A8:
+  call pcS004
+14350C8BC:
+  call pcS005
+14350C92D:
+  call pcS006
+14350C944:
+  call pcS007
+14350D35F:
+  call pcS008
+14350D3B5:
+  call pcS009
+14350D587:
+  call pcS010
+14350D606:
+  call pcS011
+14350D734:
+  call pcS012
+14350D73C:
+  call pcS013
+14350D796:
+  call pcS014
+14350D7F3:
+  call pcS015
+14350DE2A:
+  call pcS016
+14350DF2D:
+  call pcS017
+14350E172:
+  call pcS018
+14350E894:
+  call pcS019
+14350EBEB:
+  call pcS020
+14350ECED:
+  call pcS021
+14350ED67:
+  call pcS022
+14350EE46:
+  call pcS023
+14350EE8C:
+  call pcS024
+14350EF01:
+  call pcS025
+14350EF37:
+  call pcS026
+14350F000:
+  call pcS027
+14350F036:
+  call pcS028
+14350F0D5:
+  call pcS029
+14350F6F8:
+  call pcS030
+14350F971:
+  call pcS031
+14350F991:
+  call pcS032
+14350F9FC:
+  call pcS033
+14350FA06:
+  call pcS034
+14350FA1F:
+  call pcS035
+14350FA33:
+  call pcS036
+14350FA48:
+  call pcS037
+14350FB54:
+  call pcS038
+14350FB5C:
+  call pcS039
+14350FE13:
+  call pcS040
+14350FE7A:
+  call pcS041
+1435105D4:
+  call pcS042
+1435105E9:
+  call pcS043
+1435105F9:
+  call pcS044
+14351060E:
+  call pcS045
+1435106F1:
+  call pcS046
+143510814:
+  call pcS047
+14351083F:
+  call pcS048
+143510924:
+  call pcS049
+14351092C:
+  call pcS050
+143510A04:
+  call pcS051
+143510CED:
+  call pcS052
+143510CFD:
+  call pcS053
+143510D0C:
+  call pcS054
+143510D74:
+  call pcS055
+143510DD9:
+  call pcS056
+143510E0D:
+  call pcS057
+143510E23:
+  call pcS058
+143510FF5:
+  call pcS059
+14351110F:
+  call pcS060
+1435111A5:
+  call pcS061
+1435111F3:
+  call pcS062
+1435115BD:
+  call pcS063
+1435116B0:
+  call pcS064
+143511758:
+  call pcS065
+1435117CE:
+  call pcS066
+143511848:
+  call pcS067
+143511906:
+  call pcS068
+143511AEF:
+  call pcS069
+143511C42:
+  call pcS070
+143511E87:
+  call pcS071
+143511EE7:
+  call pcS072
+143511F35:
+  call pcS073
+143511F8C:
+  call pcS074
+143511FD4:
+  call pcS075
+14351201F:
+  call pcS076
+1435121A3:
+  call pcS077
+1435121DA:
+  call pcS078
+1435121F9:
+  call pcS079
+143512221:
+  call pcS080
+1435122A6:
+  call pcS081
+143512353:
+  call pcS082
+143512404:
+  call pcS083
+14351242F:
+  call pcS084
+143512473:
+  call pcS085
+1435124D9:
+  call pcS086
+14351254F:
+  call pcS087
+1435125F4:
+  call pcS088
+143512697:
+  call pcS089
+1435126DA:
+  call pcS090
+143512721:
+  call pcS091
+1435128F4:
+  call pcS092
+143512A3D:
+  call pcS093
+143512AA8:
+  call pcS094
+143512D28:
+  call pcS095
+143512D93:
+  call pcS096
+143512DA8:
+  call pcS097
+143512F1A:
+  call pcS098
+14351300A:
+  call pcS099
+1435130C1:
+  call pcS100
+143513189:
+  call pcS101
+143513214:
+  call pcS102
+143513224:
+  call pcS103
+143513233:
+  call pcS104
+143513294:
+  call pcS105
+1435132A7:
+  call pcS106
+14351336E:
+  call pcS107
+1435133A9:
+  call pcS108
+14351363B:
+  call pcS109
+1435137D5:
+  call pcS110
+1435138AD:
+  call pcS111
+143513904:
+  call pcS112
+143513978:
+  call pcS113
+1435139B9:
+  call pcS114
+1435139E5:
+  call pcS115
+143513A39:
+  call pcS116
+143513AFA:
+  call pcS117
+143513C93:
+  call pcS118
+143513E03:
+  call pcS119
+143513E7B:
+  call pcS120
+143509D36:
+  call pcS121
+1434FDD59:
+  call pcS122
+1434FDFEB:
+  call pcS123
+14350C77E:
+  jmp pcEaHook
+  nop 2
+pcEaRet:
+
+[DISABLE]
+14350C043:
+  db E8 98 46 78 01
+14350C609:
+  db E8 42 61 0B 00
+14350C6B5:
+  db E8 76 A3 0D 00
+14350C779:
+  db E8 22 07 02 00
+14350C8A8:
+  db E8 33 BA FC FE
+14350C8BC:
+  db E8 1F BA FC FE
+14350C92D:
+  db E8 AE B9 FC FE
+14350C944:
+  db E8 97 B9 FC FE
+14350D35F:
+  db E8 FC A4 0D 00
+14350D3B5:
+  db E8 E6 A6 0D 00
+14350D587:
+  db E8 D4 A2 0D 00
+14350D606:
+  db E8 95 A4 0D 00
+14350D734:
+  db E8 77 A6 FC FE
+14350D73C:
+  db E8 8F F0 F0 FE
+14350D796:
+  db E8 C5 A0 0D 00
+14350D7F3:
+  db E8 A8 A2 0D 00
+14350DE2A:
+  db E8 E1 77 0F 00
+14350DF2D:
+  db E8 DE 76 0F 00
+14350E172:
+  db E8 99 74 0F 00
+14350E894:
+  db E8 07 7D D1 00
+14350EBEB:
+  db E8 E0 DB F0 FE
+14350ECED:
+  db E8 3E 74 FB FF
+14350ED67:
+  db E8 04 68 EF FF
+14350EE46:
+  db E8 15 B9 07 00
+14350EE8C:
+  db E8 2F E8 C3 FE
+14350EF01:
+  db E8 4A B7 C4 FE
+14350EF37:
+  db E8 E4 E8 5C 01
+14350F000:
+  db E8 8B 49 5D 01
+14350F036:
+  db E8 E5 E7 5C 01
+14350F0D5:
+  db E8 26 4B D0 00
+14350F6F8:
+  db E8 D3 D0 F0 FE
+14350F971:
+  db E8 8A 42 D0 00
+14350F991:
+  db E8 BA A0 4D FF
+14350F9FC:
+  db E8 8F 34 5A 01
+14350FA06:
+  db E8 A5 C4 35 FF
+14350FA1F:
+  db E8 8C CF 35 FF
+14350FA33:
+  db E8 98 D3 35 FF
+14350FA48:
+  db E8 73 AF 12 FF
+14350FB54:
+  db E8 47 44 F9 FF
+14350FB5C:
+  db E8 6F 9B 13 FF
+14350FE13:
+  db E8 48 7A 0D 00
+14350FE7A:
+  db E8 21 7C 0D 00
+1435105D4:
+  db E8 D7 B8 35 FF
+1435105E9:
+  db E8 C2 C3 35 FF
+1435105F9:
+  db E8 D2 C7 35 FF
+14351060E:
+  db E8 AD A3 12 FF
+1435106F1:
+  db E8 0A 94 27 FF
+143510814:
+  db E8 57 B1 8B 00
+14351083F:
+  db E8 5C 37 F9 FF
+143510924:
+  db E8 37 F7 CF 00
+14351092C:
+  db E8 FF 4A 0F 00
+143510A04:
+  db E8 C7 8C 13 FF
+143510CED:
+  db E8 EE 75 FC FE
+143510CFD:
+  db E8 DE 75 FC FE
+143510D0C:
+  db E8 BF BA F0 FE
+143510D74:
+  db E8 57 51 82 01
+143510DD9:
+  db E8 F2 39 38 FF
+143510E0D:
+  db E8 CE 74 FC FE
+143510E23:
+  db E8 A8 B9 F0 FE
+143510FF5:
+  db E8 66 53 D1 00
+14351110F:
+  db E8 4C 08 D0 00
+1435111A5:
+  db E8 86 06 D0 00
+1435111F3:
+  db E8 68 51 D1 00
+1435115BD:
+  db E8 1E F1 77 01
+1435116B0:
+  db E8 AB 90 07 00
+143511758:
+  db E8 73 30 38 FF
+1435117CE:
+  db E8 2D 0E F1 FF
+143511848:
+  db E8 E3 6C A2 01
+143511906:
+  db E8 C5 2E 38 FF
+143511AEF:
+  db E8 2C 77 07 00
+143511C42:
+  db E8 A9 74 A5 00
+143511E87:
+  db E8 64 72 A5 00
+143511EE7:
+  db E8 34 42 0D 00
+143511F35:
+  db E8 E6 41 0D 00
+143511F8C:
+  db E8 8F 41 0D 00
+143511FD4:
+  db E8 47 41 0D 00
+14351201F:
+  db E8 FC 40 0D 00
+1435121A3:
+  db E8 78 3F 0D 00
+1435121DA:
+  db E8 21 44 F8 FF
+1435121F9:
+  db E8 72 50 BE FE
+143512221:
+  db E8 BA 4F FA FF
+1435122A6:
+  db E8 F5 99 35 FF
+143512353:
+  db E8 68 86 12 FF
+143512404:
+  db E8 77 15 8E 00
+14351242F:
+  db E8 6C 1B F9 FF
+143512473:
+  db E8 28 1B F9 FF
+1435124D9:
+  db E8 22 1B C5 FE
+14351254F:
+  db E8 AC 1A C5 FE
+1435125F4:
+  db E8 37 E9 01 00
+143512697:
+  db E8 A4 6B 68 01
+1435126DA:
+  db E8 F1 6F 13 FF
+143512721:
+  db E8 5A 51 BF FF
+1435128F4:
+  db E8 B7 AD 3E 00
+143512A3D:
+  db E8 CE CB C1 FF
+143512AA8:
+  db E8 83 36 FB FF
+143512D28:
+  db E8 73 8F 35 FF
+143512D93:
+  db E8 08 4D BE FE
+143512DA8:
+  db E8 73 B5 3E 00
+143512F1A:
+  db E8 31 5F FC FF
+14351300A:
+  db E8 41 F7 0A 00
+1435130C1:
+  db E8 6A 39 0D 00
+143513189:
+  db E8 12 6B 6A 01
+143513214:
+  db E8 C7 50 FC FE
+143513224:
+  db E8 B7 50 FC FE
+143513233:
+  db E8 98 95 F0 FE
+143513294:
+  db E8 47 50 FC FE
+1435132A7:
+  db E8 24 95 F0 FE
+14351336E:
+  db E8 BD 36 0D 00
+1435133A9:
+  db E8 42 5C B4 FF
+14351363B:
+  db E8 D0 1F 0F 00
+1435137D5:
+  db E8 C6 84 35 FF
+1435138AD:
+  db E8 FE 5A 07 00
+143513904:
+  db E8 57 61 07 00
+143513978:
+  db E8 33 5A 07 00
+1435139B9:
+  db E8 72 68 07 00
+1435139E5:
+  db E8 56 65 07 00
+143513A39:
+  db E8 22 6D 07 00
+143513AFA:
+  db E8 01 62 4B FE
+143513C93:
+  db E8 A8 46 57 01
+143513E03:
+  db E8 C8 3D 57 01
+143513E7B:
+  db E8 50 09 38 FF
+143509D36:
+  db E8 B5 1E 00 00
+1434FDD59:
+  db E8 42 BE 00 00
+1434FDFEB:
+  db E8 B0 BB 00 00
+14350C77E:
+  db 4C 8B 75 F8 4D 85 F6
+unregistersymbol(pcLog)
+dealloc(pcCode)
+dealloc(pcLog)

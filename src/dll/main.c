@@ -63,6 +63,7 @@ static void runJob(char *text) {
 		case JOB_GET_DEVELOPMENT: jobs_getDevelopment(&job); break;
 		case JOB_WATCH_WRITE: jobs_watchWrite(&job); break;
 		case JOB_PREVIEW_TRAINING: jobs_previewTraining(&job); break;
+		case JOB_TRAINING_TALKS: jobs_trainingTalks(&job); break;
 	}
 	job_free(&job);
 }

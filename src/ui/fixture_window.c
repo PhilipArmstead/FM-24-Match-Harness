@@ -359,7 +359,7 @@ static const TrainingField trainingFields[] = {
 	{"training_progress.attacking", L"Attacking", SECTION_STATE, 0},
 	{"training_progress.shooting", L"Shooting", SECTION_STATE, 0},
 	{"training_progress.set_pieces", L"Set Pieces", SECTION_STATE, 0},
-	{"training_happiness.unknown_08", L"Happiness change", SECTION_STATE, 1},
+	{"training_happiness.unknown_08", L"Happiness change (ageing)", SECTION_STATE, 1},
 	{"last_development.gains", L"Last development gains", SECTION_STATE, 1},
 	{"last_development.other_gains", L"Last other gains", SECTION_STATE, 1},
 	{"weak_foot_progress", L"Weak foot progress", SECTION_STATE, 1},

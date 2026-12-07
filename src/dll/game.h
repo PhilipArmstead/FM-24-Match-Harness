@@ -66,6 +66,35 @@ enum GameFunction {
 	RVA_WEEKLY_LOAD_CALL = 0x38F2E79,
 	RVA_WEEKLY_TARGET = 0x3919DA0,
 	RVA_WEEKLY_TARGET_CALL = 0x38F3E0B,
+	// Training talks (knowledge-base section 22): the evaluator sub_144D08770's inputs. A0 and R0
+	// (player, manager, 1), the UI's decimal training rating (training manager, player, 0, NULL, 0,
+	// 0), the topic count of the last `days` (manager, player, topic, days, 0) and a gesture's T
+	// (player, gesture id, manager, 0); each object as TalkObjects says.
+	RVA_TALK_BASE_ACCEPT = 0x4F41100,
+	RVA_TALK_BASE_RESIST = 0x4F41650,
+	RVA_TRAINING_RATING_FLOAT = 0x38CD8B0,
+	RVA_TALK_TOPIC_COUNT = 0x33D4FC0,
+	RVA_TALK_GESTURE_TONE = 0x3164170,
+	// Whether the game offers a talk on a topic now (*RVA_INTERACTION_MANAGER, topic, the manager's
+	// person, the player's person, 0, 0, NULL, 0, 0): what shows the training screen's Praise and
+	// Criticise buttons (properties "Ptps"/"Ctps", sub_142EB9570).
+	RVA_TALK_OFFERED = 0x33B0870,
+	RVA_INTERACTION_MANAGER = 0x6376370,
+	// Messages to the game's services, as the quick chat panel sends them: build one (message,
+	// fourcc, sender, service), write its payload to MESSAGE_OUTPUT, post it, destroy it. The sender
+	// is any pointer (it is registered as an address for replies). The game processes posted
+	// messages in order on its own thread (sub_141038C10).
+	RVA_MESSAGE_CREATE = 0x1050890,
+	RVA_MESSAGE_POST = 0x3AD960,
+	RVA_MESSAGE_DESTROY = 0xBBF80,
+	// A person's conversation with another (interaction object, CONVERSATION_KIND, the other's
+	// unique ID, CONVERSATION_SLOT, -1, 0), as the "cprc" handler finds it (sub_143393E20).
+	RVA_CONVERSATION_FIND = 0x32B4040,
+	// Writes a person to a message's output (person, &MESSAGE_OUTPUT slot, 0), as "cehp" carries
+	// the player and the manager (sub_140379160); returns false on a failed write.
+	RVA_PERSON_WRITE = 0x2409A00,
+	RVA_CONVERSATION_VTABLE =
+		0x5C8C998, // CONVERSATION_EDIT_SESSION, what RVA_CONVERSATION_FIND finds
 };
 
 // Game data.
@@ -88,13 +117,15 @@ enum GameData {
 
 // GAME_MATCH layout.
 enum MatchLayout {
-	MATCH_SEED = 32,          // u32
-	MATCH_CLOCK = 2536,       // u32, 4 ticks per second
-	MATCH_FLAGS = 2724,       // u32, bit 2 = finished
-	MATCH_TEAM_HOME = 52728,  // MATCH_TEAM *
-	MATCH_TEAM_AWAY = 52736,  // MATCH_TEAM *
-	MATCH_RNG_STATE = 58320,  // u64
-	MATCH_BUILD_FLAG = 58928, // byte MatchBuilder_Create clears after the constructor
+	MATCH_SEED = 32,         // u32
+	MATCH_CLOCK = 2536,      // u32, 4 ticks per second
+	MATCH_FLAGS = 2724,      // u32, bit 2 = finished
+	MATCH_TEAM_HOME = 52728, // MATCH_TEAM *
+	MATCH_TEAM_AWAY = 52736, // MATCH_TEAM *
+	MATCH_RNG_STATE = 58320, // u64
+	// byte MatchBuilder_Create clears after the constructor: GAME_MATCH's own (its pool element is
+	// 58944 bytes; the base MATCH ends here, at 58928)
+	MATCH_BUILD_FLAG = 58928,
 	MATCH_TEAM_GOALS = 0x248, // u8 in MATCH_TEAM
 };
 
@@ -279,6 +310,81 @@ typedef char (*WeeklyTargetFn)(
 // A schedule: SCHEDULE_DAYS records of SCHEDULE_DAY_SIZE bytes, each holding SCHEDULE_SLOTS u16
 // session IDs from SCHEDULE_SESSIONS_AT (the training_sessions.jsb IDs; 11 is Team Rest).
 typedef uint8_t *(*WeekScheduleFn)(uint8_t *manager, uint8_t *team, const uint32_t *weekStart);
+// Training talks (RVA_TALK_*). The evaluator passes each object as a virtual base of the player
+// record or the manager's complete object: `obj + 8 + vbtable[slot]`, with the vbtable at +8.
+typedef int (*TalkBaseFn)(uint8_t *player, uint8_t *manager, char one);
+typedef float (*TrainingRatingFloatFn)(
+	uint8_t *trainingManager,
+	uint8_t *player,
+	int64_t zero1,
+	int *null,
+	int64_t zero2,
+	int64_t zero3
+);
+typedef int16_t (*TalkTopicCountFn)(
+	uint8_t *manager,
+	uint8_t *player,
+	int16_t topic,
+	unsigned days,
+	int16_t zero
+);
+typedef int8_t (*TalkGestureToneFn)(
+	uint8_t *player,
+	unsigned gesture,
+	uint8_t *manager,
+	unsigned zero
+);
+enum TalkLayout {
+	VBTABLE = 8,      // the vbtable pointer in a player record or manager object
+	VBASE_SLOT_4 = 4, // the vbtable entries the evaluator uses
+	VBASE_SLOT_8 = 8,
+	// The personality getters on the gesture's player object (sub_143164170): 1-20 each.
+	TALK_VF_AMBITION = 1472,
+	TALK_VF_CONTROVERSY = 1480,
+	TALK_VF_LOYALTY = 1496,
+	TALK_VF_PROFESSIONALISM = 1512,
+	TALK_VF_TEMPERAMENT = 1528,
+};
+typedef char (*PersonalityGetterFn)(uint8_t *person);
+// Quick chat messages (RVA_MESSAGE_*) and conversations (RVA_CONVERSATION_FIND).
+typedef void *(*MessageCreateFn)(uint8_t *message, uint32_t fourcc, void *sender, int service);
+typedef void (*MessageFn)(uint8_t *message);
+typedef void (*MessageWriteFn)(void *stream, const void *bytes, int64_t size);
+typedef uint8_t *(*ConversationFindFn)(
+	uint8_t *interaction,
+	int kind,
+	uint32_t uniqueId,
+	int slot,
+	int minusOne,
+	char zero
+);
+typedef uint8_t *(*InteractionFn)(uint8_t *person);
+typedef bool (*PersonWriteFn)(uint8_t *person, uint8_t *output, void *zero);
+typedef bool (*TalkOfferedFn)(
+	void *interactionManager,
+	uint32_t topic,
+	uint8_t *managerPerson,
+	uint8_t *playerPerson,
+	void *zero1,
+	void *zero2,
+	void *zero3,
+	int16_t zero4,
+	char zero5
+);
+enum ConversationLayout {
+	MESSAGE_SIZE = 96,        // sinetwork::MESSAGE
+	MESSAGE_OUTPUT = 24,      // its output stream
+	MESSAGE_WRITE_SLOT = 40,  // the stream's write(bytes, size)
+	MESSAGE_WRITE_ERROR = 16, // u32 in the stream: non-zero after a failed write
+	INTERACTION_SERVICE = 2045,
+	PERSON_VF_INTERACTION = 1752, // a person's interaction object (the conversation finder's first)
+	CONVERSATION_KIND = 38,
+	CONVERSATION_SLOT = 1,         // the quick chat's slot byte in every message
+	CONVERSATION_LINES = 16,       // vector<LINE *>: the lines said so far
+	LINE_SPEAKER = 0x08,           // u32 reference: table << 24 | the speaker's PERSON_ROW_ID
+	LINE_ID = 0xB0,                // u32: the line (the interaction XML's response id)
+	PERSON_REFERENCE = 0x01000000, // a person's reference: this | PERSON_ROW_ID
+};
 
 // Finds fm.exe in this process and checks it is the expected build; logs the reason if not.
 bool game_init(void);

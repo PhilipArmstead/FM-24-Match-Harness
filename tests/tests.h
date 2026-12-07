@@ -10,6 +10,7 @@ void registerJobTests(void);
 void registerDllTests(void);
 void registerDevelopmentFileTests(void);
 void registerTrainingPreviewTests(void);
+void registerTrainingTalkTests(void);
 void registerFixtureDataTests(void);
 void registerFixtureBaselineTests(const char *path);
 void registerRunnerMainTests(void);

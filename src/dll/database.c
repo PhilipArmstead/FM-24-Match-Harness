@@ -33,6 +33,7 @@ typedef struct ClubList {
 	bool failed; // out of memory
 } ClubList;
 
+static uint8_t *completeObject(const uint8_t *object, char *name, size_t size);
 static bool readString(const uint8_t *object, char *out, size_t size);
 static bool readPersonString(const uint8_t *person, ptrdiff_t offset, char *out, size_t size);
 static bool peopleRange(uint8_t ***start, uint8_t ***end);
@@ -83,7 +84,9 @@ uint8_t *database_findPerson(const PeopleIndex *index, uint32_t uniqueId) {
 	return found ? found->address : NULL;
 }
 
-uint8_t *database_findHumanTeam(void) {
+// The first human manager (db::HUMAN_NON_PLAYER) with a team: his person, and the team in `team`.
+// A save may hold another human with no contract.
+static uint8_t *humanPerson(uint8_t **team) {
 	uint8_t **start = NULL;
 	uint8_t **end = NULL;
 	if (!peopleRange(&start, &end)) {
@@ -94,40 +97,61 @@ uint8_t *database_findHumanTeam(void) {
 		uint8_t *person = NULL;
 		uint8_t *vtable = NULL;
 		uint8_t *contract = NULL;
-		uint8_t *team = NULL;
 		if (memory_readPointer(entry, 0, &person) && memory_readPointer(person, 0, &vtable) &&
 				(uintptr_t)vtable == humanVtable &&
 				memory_readPointer(person, PERSON_CONTRACT, &contract) &&
-				memory_readPointer(contract, CONTRACT_TEAM, &team)) {
-			return team; // single-player saves have exactly one human manager
+				memory_readPointer(contract, CONTRACT_TEAM, team)) {
+			return person; // single-player saves have exactly one employed human manager
 		}
 	}
 	return NULL;
 }
 
+uint8_t *database_findHumanTeam(void) {
+	uint8_t *team = NULL;
+	return humanPerson(&team) ? team : NULL;
+}
+
+uint8_t *database_findHumanManager(uint8_t **team) {
+	uint8_t *person = humanPerson(team);
+	return person ? completeObject(person, NULL, 0) : NULL;
+}
+
+uint8_t *database_findHumanPerson(void) {
+	uint8_t *team = NULL;
+	return humanPerson(&team);
+}
+
 uint8_t *database_playerRecord(const uint8_t *person) {
-	// MSVC RTTI: vtable[-1] is the complete object locator: u32 signature (1 on x64), u32 offset of
-	// this subobject in the complete object, u32 constructor displacement offset, u32 RVA of the
-	// class's type descriptor, whose decorated name starts at +0x10.
 	static const char *const playerClasses[] = {
 		".?AVACTUAL_PLAYER@db@@",
 		".?AVACTUAL_PLAYER_AND_NON_PLAYER@db@@",
 	};
-	uint8_t *vtable = NULL;
-	uint8_t *locator = NULL;
-	uint32_t header[4] = {0};
 	char name[48] = "";
-	if (!memory_readPointer(person, 0, &vtable) || !memory_readPointer(vtable, -8, &locator) ||
-			!memory_read(locator, header, sizeof header) || header[0] != 1 ||
-			!memory_read((uint8_t *)game_address(header[3]) + 0x10, name, sizeof name - 1)) {
-		return NULL;
-	}
-	for (size_t i = 0; i < sizeof playerClasses / sizeof playerClasses[0]; ++i) {
+	uint8_t *object = completeObject(person, name, sizeof name);
+	for (size_t i = 0; object && i < sizeof playerClasses / sizeof playerClasses[0]; ++i) {
 		if (strcmp(name, playerClasses[i]) == 0) {
-			return (uint8_t *)person - header[1];
+			return object;
 		}
 	}
 	return NULL;
+}
+
+// The complete object `object` is a subobject of, found through its RTTI, or NULL; its class's
+// decorated name goes to `name` if given.
+static uint8_t *completeObject(const uint8_t *object, char *name, size_t size) {
+	// MSVC RTTI: vtable[-1] is the complete object locator: u32 signature (1 on x64), u32 offset of
+	// this subobject in the complete object, u32 constructor displacement offset, u32 RVA of the
+	// class's type descriptor, whose decorated name starts at +0x10.
+	uint8_t *vtable = NULL;
+	uint8_t *locator = NULL;
+	uint32_t header[4] = {0};
+	if (!memory_readPointer(object, 0, &vtable) || !memory_readPointer(vtable, -8, &locator) ||
+			!memory_read(locator, header, sizeof header) || header[0] != 1 ||
+			(name && !memory_read((uint8_t *)game_address(header[3]) + 0x10, name, size - 1))) {
+		return NULL;
+	}
+	return (uint8_t *)object - header[1];
 }
 
 bool database_personName(const uint8_t *person, char *out, size_t size) {

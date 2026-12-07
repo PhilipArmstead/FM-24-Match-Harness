@@ -92,6 +92,7 @@ int main(const int argc, const char *argv[]) {
 		{"fixture_load", registerFixtureLoadTests},
 #endif
 		{"training_preview", registerTrainingPreviewTests},
+		{"training_talk", registerTrainingTalkTests},
 		{"fixture_data", registerFixtureDataTests},
 		{"fixture_export", registerFixtureExportTests},
 		{"player_inject", registerPlayerInjectTests},

@@ -173,6 +173,7 @@ static bool parseCommand(Job *job, const char *value) {
 		{"get_development", JOB_GET_DEVELOPMENT},
 		{"watch_write", JOB_WATCH_WRITE},
 		{"preview_training", JOB_PREVIEW_TRAINING},
+		{"training_talks", JOB_TRAINING_TALKS},
 	};
 	for (size_t i = 0; i < sizeof commands / sizeof commands[0]; ++i) {
 		if (strcmp(value, commands[i].name) == 0) {
@@ -226,6 +227,7 @@ static bool parseFlag(Job *job, const char *key, const char *value) {
 		bool *flag;
 	} flags[] = {
 		{"full", &job->full},
+		{"dry_run", &job->dryRun},
 		{"keep_build", &job->keepBuild},
 		{"human_control", &job->humanControl},
 		{"detailed", &job->detailed},
@@ -359,6 +361,7 @@ static bool isComplete(const Job *job) {
 		case JOB_SEED_DEVELOPMENT: // optional seeds and output: a prediction made by the hook
 			return job->personId != 0 && job->hasSeed && (job->seedCount > 0) == hasOutput;
 		case JOB_PREVIEW_TRAINING: return hasOutput && job->personId != 0;
+		case JOB_TRAINING_TALKS: return hasOutput && job->team[0] != 0;
 		case JOB_GET_DEVELOPMENT:
 			return (hasOutput || job->outputDirectory[0] != 0) && job->personId != 0;
 		case JOB_WATCH_WRITE: return (job->personId != 0) == job->hasOffset; // neither: stop

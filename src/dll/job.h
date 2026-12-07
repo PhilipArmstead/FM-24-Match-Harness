@@ -27,6 +27,7 @@ typedef enum JobCommand {
 	JOB_GET_DEVELOPMENT,  // write a player's development inputs ("fm24-development/1")
 	JOB_WATCH_WRITE,      // log the code that writes a field of a player's record (or stop)
 	JOB_PREVIEW_TRAINING, // one week of weekly training per unit: load, target and progress, as a CSV
+	JOB_TRAINING_TALKS,   // the training talk for each player of a club, held or (dry run) planned
 } JobCommand;
 
 enum { JOB_TEAM_LENGTH = 256 };
@@ -47,8 +48,9 @@ typedef struct Job {
 	bool keepBuild;    // run: patch each seed into the input instead of rebuilding it per seed
 	bool hasSeed;      // build_next: use `seed` instead of a clock value
 	bool full;         // build_next, replace: also write the research keys in a JSON config
+	bool dryRun;       // training_talks: only plan the talks
 	uint32_t seed;
-	char team[JOB_TEAM_LENGTH];     // replace: the new team (database_findTeam's spec)
+	char team[JOB_TEAM_LENGTH]; // replace: the new team; training_talks: the club (database_findTeam)
 	char teams[2][JOB_TEAM_LENGTH]; // run, replace: input's home/away overrides ("": the fixture's)
 	uint32_t personId;              // get_player, develop: the player's unique ID (0: missing)
 	unsigned months;                // develop: months to simulate per seed
@@ -80,6 +82,7 @@ void jobs_seedDevelopment(const Job *job);
 void jobs_getDevelopment(const Job *job);
 void jobs_watchWrite(const Job *job);
 void jobs_previewTraining(const Job *job);
+void jobs_trainingTalks(const Job *job);
 
 // job_develop.c's helpers, shared with preview_training (job_preview.c).
 // Finds a player the routine can develop; on failure writes the job result and returns false.

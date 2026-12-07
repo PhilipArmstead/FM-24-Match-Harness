@@ -35,6 +35,7 @@ add_library(common STATIC
 	src/common/files.c
 	src/common/slug.c
 	src/common/training_preview.c
+	src/common/training_talk.c
 	src/common/session_names.c
 	src/common/tactic_names.c
 	src/ui/constants.h
@@ -56,6 +57,7 @@ add_library(harness SHARED
 	src/dll/job_players.c
 	src/dll/job_develop.c
 	src/dll/job_preview.c
+	src/dll/job_talks.c
 	src/dll/job_seed.c
 	src/dll/job_watch.c
 	src/dll/job_player.c
@@ -135,6 +137,7 @@ if(FM24_BUILD_TESTS)
 		tests/dll_test.c
 		tests/development_file_test.c
 		tests/training_preview_test.c
+		tests/training_talk_test.c
 		tests/fixture_data_test.c
 		tests/runner_main_test.c
 		tests/runner_test.c
@@ -163,7 +166,7 @@ if(FM24_BUILD_TESTS)
 	target_compile_options(fm24_tests PRIVATE ${warnings})
 	target_link_options(fm24_tests PRIVATE -static -static-libgcc)
 	install(TARGETS fm24_tests RUNTIME DESTINATION . COMPONENT Tests)
-	foreach(test job dll training_preview fixture_data runner runner_main fixture_export fixture_window fixture_load player_inject)
+	foreach(test job dll training_preview training_talk fixture_data runner runner_main fixture_export fixture_window fixture_load player_inject)
 		add_test(NAME ${test} COMMAND fm24_tests ${test})
 	endforeach()
 	if(CMAKE_BUILD_TYPE STREQUAL "Release" OR "Release" IN_LIST CMAKE_CONFIGURATION_TYPES)

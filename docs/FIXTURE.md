@@ -610,7 +610,7 @@ a player's ratings: a Motivating of 16 is stored as 80.
 | 10 | 1-20  | `tactical_pressing`                             | 36 | 1-100 | `coaching_fitness`               |
 | 11 | 1-20  | `resources`                                     | 37 | 1-100 | `coaching_mental`                |
 | 12 | 1-20  | `working_with_youngsters`                       | 38 | 1-100 | `coaching_technical`             |
-| 13 | ?     | `unknown_13` (74, 66, 100 and 89 seen)          | 39 | 1-100 | `coaching_tactical`              |
+| 13 | 1-100 | `determination`                                 | 39 | 1-100 | `coaching_tactical`              |
 | 14 | 1-20  | `buying_players`                                | 40 | 1-100 | `coaching_dirtiness_allowance`   |
 | 15 | 1-20  | `mind_games`                                    | 41 | 1-100 | `coaching_gk_handling`           |
 | 16 | 1-20  | `tactical_sitting_back`                         | 42 | 1-100 | `coaching_gk_distribution`       |

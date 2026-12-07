@@ -474,6 +474,43 @@ int commands_previewTrainingWithResult(int argc, wchar_t **argv, char *result, s
 	return client_succeeded(result) ? EXIT_OK : EXIT_FAILED;
 }
 
+int commands_trainingTalks(int argc, wchar_t **argv) {
+	char team[UTF8_PATH_LENGTH];
+	bool dryRun = argc == 4 && wcscmp(argv[3], L"--dry-run") == 0;
+	if ((argc != 3 && !dryRun) || !paths_toUtf8(argv[2], team, sizeof team) || !team[0] ||
+			strpbrk(team, "\r\n")) {
+		fprintf(stderr, "usage: fm24ctl training-talks <team ID or club name> [--dry-run]\n");
+		return EXIT_USAGE;
+	}
+	Path output;
+	if (!jobInputPath(&output, L".txt")) {
+		return EXIT_FAILED;
+	}
+	char job[JOB_LENGTH];
+	(void)snprintf(
+		job,
+		sizeof job,
+		"command=training_talks\nteam=%s\noutput=%s\ndry_run=%d\n",
+		team,
+		output.utf8,
+		dryRun
+	);
+	char result[CLIENT_RESULT_LENGTH] =
+		"Cannot hold the talks; FM24 must be running and idle. See harness.log.";
+	if (!client_submit(job, CLIENT_LONG_TIMEOUT_MS, result, sizeof result)) {
+		return EXIT_FAILED;
+	}
+	ByteBuffer table = {0};
+	bool printed = client_succeeded(result) && files_read(output.wide, &table);
+	if (printed) {
+		fwrite(table.data, 1, table.length, stdout);
+	}
+	buffer_free(&table);
+	removeJobInput(&output);
+	printf("%s\n", result);
+	return printed ? EXIT_OK : EXIT_FAILED;
+}
+
 int commands_seedDevelopment(int argc, wchar_t **argv) {
 	char person[16];
 	char seed[16];

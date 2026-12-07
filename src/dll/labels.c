@@ -74,7 +74,7 @@ static const char *const staffAttributeNames[STAFF_ATTRIBUTE_COUNT] = {
 	"tactical_pressing",
 	"resources",
 	"working_with_youngsters",
-	"unknown_13",
+	"determination",
 	"buying_players",
 	"mind_games",
 	"tactical_sitting_back",
