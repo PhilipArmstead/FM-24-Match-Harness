@@ -21,6 +21,7 @@ typedef enum Base {
 	ON_TEAM_TRAINING,   // offset in the training team's TEAM_TRAINING_INFO
 	ON_CLUB_FACILITIES, // offset in the training team's club's facilities
 	ON_FOCUS,           // offset in the player's INDIVIDUAL_TRAINING_INFO, created when applied
+	ON_ROLE,            // the active position training entry's key, 0 for none: not a plain location
 } Base;
 
 // The table's names, kinds, limits and notes are shared with the viewer (development_format.h);
@@ -54,6 +55,7 @@ static const Location locations[FIELD_COUNT] = {
 	[DEVELOPMENT_PROGRESS_SET_PIECES] = {ON_PLAYER, PLAYER_TRAINING_PROGRESS + 10},
 	[DEVELOPMENT_TRAINING_INTENSITY] = {ON_PLAYER, PLAYER_TRAINING_INTENSITY},
 	[DEVELOPMENT_TRAINING_FOCUS] = {ON_FOCUS, FOCUS_ID},
+	[DEVELOPMENT_TRAINING_ROLE] = {ON_ROLE, 0},
 	[DEVELOPMENT_CONDITION] = {ON_PLAYER, PLAYER_CONDITION},
 	[DEVELOPMENT_FATIGUE] = {ON_PLAYER, PLAYER_FATIGUE},
 	[DEVELOPMENT_SHARPNESS] = {ON_PLAYER, PLAYER_SHARPNESS},
@@ -183,8 +185,138 @@ static uint8_t *locate(uint8_t *player, const Field *field) {
 			return memory_readPointer(player, PLAYER_FOCUS_RECORD, &record) && record ? record + offset
 																																								: NULL;
 		}
+		case ON_ROLE: return NULL; // activeRole, applyRole, saveRoles and restoreRoles
 	}
 	return NULL;
+}
+
+// The player's position training list's entries, or false if it has none (or it looks wrong).
+static bool roleEntries(uint8_t *player, uint8_t **list, uint8_t **begin, size_t *count) {
+	uint8_t *end = NULL;
+	if (!memory_readPointer(player, PLAYER_POSITION_TRAINING, list) || !*list ||
+			!memory_readPointer(*list, 0, begin) || !memory_readPointer(*list, 8, &end) || end < *begin ||
+			end - *begin > 0x10000) {
+		return false;
+	}
+	*count = (size_t)(end - *begin) / sizeof(void *);
+	return true;
+}
+
+// The key of the player's active position/role/duty training, as sub_1449A8600 picks it: the first
+// entry of type 0 with progress above 0. 0 if none (the game trains the playing position).
+static uint16_t activeRole(uint8_t *player) {
+	uint8_t *list = NULL;
+	uint8_t *begin = NULL;
+	size_t count = 0;
+	for (size_t i = 0; roleEntries(player, &list, &begin, &count) && i < count; ++i) {
+		uint8_t *entry = NULL;
+		uint8_t bytes[POSITION_TRAINING_SIZE];
+		if (memory_readPointer(begin, (ptrdiff_t)(i * sizeof entry), &entry) && entry &&
+				memory_read(entry, bytes, sizeof bytes) && bytes[POSITION_TRAINING_TYPE] == 0 &&
+				(int16_t)memory_loadU16(bytes + POSITION_TRAINING_PROGRESS) > 0) {
+			return memory_loadU16(bytes + POSITION_TRAINING_KEY);
+		}
+	}
+	return 0;
+}
+
+// A key's position bits and role | duty bits, through the game's tables as sub_1449A8600 decodes
+// it. False if a part has none (not a key the game makes).
+static bool decodeRole(uint16_t key, int32_t *position, uint64_t *roles) {
+	// The signed codes, offset as the tables are; below 0 wraps above the limits.
+	size_t place = (size_t)(int)(((key & 0x3Fu) ^ 0x20u) + 15u - 0x20u);
+	size_t role = (size_t)(int)((((key >> 6) & 0x7Fu) ^ 0x40u) + 31u - 0x40u);
+	size_t duty = (size_t)(int)(((key >> 13) ^ 4u) + 3u - 4u);
+	if (place > 25 || role > 46 || duty > 5) {
+		return false;
+	}
+	uint64_t roleBit = 0;
+	uint64_t dutyBit = 0;
+	memcpy(position, (uint8_t *)game_address(RVA_POSITION_CODE_BITS) + 4 * place, sizeof *position);
+	memcpy(&roleBit, (uint8_t *)game_address(RVA_ROLE_CODE_BITS) + 8 * role, sizeof roleBit);
+	memcpy(&dutyBit, (uint8_t *)game_address(RVA_DUTY_CODE_BITS) + 8 * duty, sizeof dutyBit);
+	*roles = roleBit | dutyBit;
+	return *position && roleBit && dutyBit;
+}
+
+// Makes `key` the active position/role/duty training (0: none), as the game's setter does but
+// without the week of training it runs straight after. developmentFile_fits checked the key, and
+// that the game has a pool to make a missing list from.
+static void applyRole(uint8_t *player, uint16_t key) {
+	int32_t position = 0;
+	uint64_t roles = 0;
+	if (key && !decodeRole(key, &position, &roles)) {
+		return;
+	}
+	uint8_t *list = NULL;
+	if (!memory_readPointer(player, PLAYER_POSITION_TRAINING, &list)) {
+		return;
+	}
+	if (!list && key) {
+		uint8_t *pool = NULL;
+		list = memory_readPointer(game_address(RVA_POSITION_TRAINING_POOL), 0, &pool) && pool
+						 ? ((PoolAllocateFn)game_function(RVA_POOL_ALLOCATE))(pool, 3 * sizeof(void *))
+						 : NULL;
+		if (!list) {
+			return;
+		}
+		memset(list, 0, 3 * sizeof(void *)); // an empty vector
+		memcpy(player + PLAYER_POSITION_TRAINING, &list, sizeof list);
+	}
+	if (list) {
+		((PositionTrainingSetFn)game_function(RVA_POSITION_TRAINING_SET))(
+			list, player, &position, roles, 0, 0
+		);
+	}
+}
+
+static void saveRoles(uint8_t *player, DevelopmentSnapshot *out) {
+	uint8_t *begin = NULL;
+	out->roleList = NULL;
+	out->roleCount = 0;
+	if (!roleEntries(player, &out->roleList, &begin, &out->roleCount)) {
+		return;
+	}
+	if (out->roleCount > DEVELOPMENT_ROLE_ENTRY_LIMIT ||
+			!memory_read(begin, out->roleEntries, out->roleCount * sizeof(void *))) {
+		out->roleCount = SIZE_MAX;
+		return;
+	}
+	for (size_t i = 0; i < out->roleCount; ++i) {
+		if (!memory_read(out->roleEntries[i], out->roleBytes[i], POSITION_TRAINING_SIZE)) {
+			out->roleCount = SIZE_MAX;
+			return;
+		}
+	}
+}
+
+// Puts the list back as saved: its entries (the game only ever adds them, so the buffer can hold
+// them) and their bytes. Entries added since are dropped from it.
+// shortcut: dropped entries, and a list apply made, are leaked, not freed through their pools; free
+// them if long runs ever leave many.
+static void restoreRoles(uint8_t *player, const DevelopmentSnapshot *snapshot) {
+	uint8_t *list = NULL;
+	uint8_t *begin = NULL;
+	uint8_t *capacity = NULL;
+	if (!memory_readPointer(player, PLAYER_POSITION_TRAINING, &list) || !list) {
+		return;
+	}
+	if (!snapshot->roleList) { // made by apply
+		memcpy(player + PLAYER_POSITION_TRAINING, &(void *){NULL}, sizeof(void *));
+		return;
+	}
+	size_t count = snapshot->roleCount;
+	if (list != snapshot->roleList || count == SIZE_MAX || !memory_readPointer(list, 0, &begin) ||
+			!memory_readPointer(list, 16, &capacity) ||
+			(size_t)(capacity - begin) < count * sizeof(void *)) {
+		return;
+	}
+	memcpy(begin, snapshot->roleEntries, count * sizeof(void *));
+	uint8_t *end = begin + count * sizeof(void *);
+	memcpy(list + 8, &end, sizeof end);
+	for (size_t i = 0; i < count; ++i) {
+		memcpy(snapshot->roleEntries[i], snapshot->roleBytes[i], POSITION_TRAINING_SIZE);
+	}
 }
 
 static bool writeField(FILE *file, uint8_t *player, const Field *field, const char *heading);
@@ -264,6 +396,12 @@ static void writeAttributeChanges(FILE *file, uint8_t *player) {
 // One field, as developmentFormat_writeField writes it. False if the player has no such field (no
 // training happiness record, or no team coaching record).
 static bool writeField(FILE *file, uint8_t *player, const Field *field, const char *heading) {
+	if (baseOf(field) == ON_ROLE) {
+		uint16_t key = activeRole(player);
+		const uint8_t bytes[2] = {(uint8_t)key, (uint8_t)(key >> 8)};
+		developmentFormat_writeField(file, field, bytes, heading);
+		return true;
+	}
 	const uint8_t *at = locate(player, field);
 	if (!at) {
 		return false;
@@ -619,6 +757,27 @@ bool developmentFile_fits(
 ) {
 	for (size_t i = 0; i < values->count; ++i) {
 		const Field *field = &fields[values->field[i]];
+		if (baseOf(field) == ON_ROLE) {
+			uint16_t key = memory_loadU16(values->bytes + values->offset[i]);
+			int32_t position = 0;
+			uint64_t roles = 0;
+			uint8_t *list = NULL;
+			uint8_t *pool = NULL;
+			if (key && !decodeRole(key, &position, &roles)) {
+				(void)snprintf(
+					error, errorSize, "training_role %u is not a position, role and duty", (unsigned)key
+				);
+				return false;
+			}
+			if (key && (!memory_readPointer(player, PLAYER_POSITION_TRAINING, &list) || !list) &&
+					(!memory_readPointer(game_address(RVA_POSITION_TRAINING_POOL), 0, &pool) || !pool)) {
+				(void)snprintf(
+					error, errorSize, "the game has no position training yet; set one in the game first"
+				);
+				return false;
+			}
+			continue;
+		}
 		if (baseOf(field) != ON_FOCUS && !locate(player, field)) { // apply creates a focus record
 			(void)snprintf(error, errorSize, "the player has no %s record", field->name);
 			return false;
@@ -637,6 +796,7 @@ void developmentFile_save(uint8_t *player, DevelopmentSnapshot *out) {
 		}
 		used += developmentFormat_size(&fields[i]);
 	}
+	saveRoles(player, out); // training_role and the progress the weekly training adds
 }
 
 void developmentFile_restore(uint8_t *player, const DevelopmentSnapshot *snapshot) {
@@ -652,11 +812,16 @@ void developmentFile_restore(uint8_t *player, const DevelopmentSnapshot *snapsho
 		}
 		used += developmentFormat_size(&fields[i]);
 	}
+	restoreRoles(player, snapshot);
 }
 
 void developmentFile_apply(uint8_t *player, const DevelopmentValues *values) {
 	for (size_t i = 0; i < values->count; ++i) {
 		const Field *field = &fields[values->field[i]];
+		if (baseOf(field) == ON_ROLE) {
+			applyRole(player, memory_loadU16(values->bytes + values->offset[i]));
+			continue;
+		}
 		if (baseOf(field) == ON_FOCUS) {
 			((FocusRecordFn)game_function(RVA_FOCUS_RECORD))((uint8_t **)(player + PLAYER_FOCUS_RECORD));
 		}

@@ -22,6 +22,7 @@ enum {
 	DEVELOPMENT_WEEK_LIMIT = 52,
 	DEVELOPMENT_MONTH_LIMIT = 600, // develop's most months
 	DEVELOPMENT_INJURY_LIMIT = 16,
+	DEVELOPMENT_ROLE_ENTRY_LIMIT = 32, // position training entries a snapshot keeps
 };
 
 // Values to apply, as `fm24ctl develop` sends them: "name:hex,name:hex" (each a field's encoded
@@ -60,6 +61,12 @@ typedef struct DevelopmentValues {
 typedef struct DevelopmentSnapshot {
 	bool present[DEVELOPMENT_FIELD_LIMIT]; // the field was there (e.g. a training happiness record)
 	uint8_t bytes[DEVELOPMENT_SNAPSHOT_SIZE];
+	// The position training list (PLAYER_POSITION_TRAINING) and its entries: the weekly training
+	// updates them, and training_role changes which is active.
+	uint8_t *roleList;
+	size_t roleCount; // SIZE_MAX: too many entries to keep
+	uint8_t *roleEntries[DEVELOPMENT_ROLE_ENTRY_LIMIT];
+	uint8_t roleBytes[DEVELOPMENT_ROLE_ENTRY_LIMIT][POSITION_TRAINING_SIZE];
 } DevelopmentSnapshot;
 
 // Writes the player's fields (`name` annotates person_uid) and `schedule` as schedule.week1 unless

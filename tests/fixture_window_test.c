@@ -1012,7 +1012,7 @@ static int controlWidth(HWND parent, HWND control) {
 }
 
 static void checkTrainingFields(void) {
-	ASSERT_INT_EQ(TRAINING_FIELD_COUNT, 164);
+	ASSERT_INT_EQ(TRAINING_FIELD_COUNT, 165);
 	unsigned ratings[TRAINING_COLUMN_LIMIT] = {0};
 	for (unsigned i = 0; i < TRAINING_FIELD_COUNT; ++i) {
 		ASSERT_INT_EQ(trainingIndex(trainingFields[i].id), i);
@@ -1272,6 +1272,10 @@ static void checkBlankDevelopment(HWND window, WindowState *state, const wchar_t
 	HWND intensity = state->trainingInputs[trainingIndex("training_intensity")];
 	ASSERT_BOOL_EQ(SendMessageW(focus, CB_SELECTSTRING, (WPARAM)-1, (LPARAM)L"Shooting") >= 0, true);
 	ASSERT_BOOL_EQ(SendMessageW(intensity, CB_SELECTSTRING, (WPARAM)-1, (LPARAM)L"Double") >= 0, true);
+	HWND role = state->trainingInputs[trainingIndex("training_role")];
+	ASSERT_BOOL_EQ(
+		SendMessageW(role, CB_SELECTSTRING, (WPARAM)-1, (LPARAM)L"ST (C) - False Nine (Support)") >= 0, true
+	);
 	ASSERT_BOOL_EQ(SetWindowTextW(state->trainingInputs[trainingIndex("height")], L""), true);
 	for (unsigned i = 0; i < TRAINING_FIELD_COUNT; ++i) {
 		const TrainingTarget *target = &state->trainingTargets[i];
@@ -1292,6 +1296,7 @@ static void checkBlankDevelopment(HWND window, WindowState *state, const wchar_t
 	ASSERT_BOOL_EQ(strstr(text, "\"name\": \"weight\"") != NULL, true);
 	ASSERT_BOOL_EQ(strstr(text, "{\"name\": \"training_focus\", \"u8\": 15}") != NULL, true);
 	ASSERT_BOOL_EQ(strstr(text, "{\"name\": \"training_intensity\", \"u8\": 2}") != NULL, true);
+	ASSERT_BOOL_EQ(strstr(text, "{\"name\": \"training_role\", \"u16\": 49289}") != NULL, true); // 0xc089
 	buffer_free(&written);
 	ASSERT_BOOL_EQ(openDevelopment(window, state, path), true);
 	checkInput(state, "schedule.week1.day1.slot1", L"Team Rest");
@@ -1309,6 +1314,7 @@ static void checkBlankDevelopment(HWND window, WindowState *state, const wchar_t
 	checkInput(state, "weight", L"68");
 	checkInput(state, "training_focus", L"Shooting");
 	checkInput(state, "training_intensity", L"Double");
+	checkInput(state, "training_role", L"ST (C) - False Nine (Support)");
 	ASSERT_BOOL_EQ(SendMessageW(focus, CB_SETCURSEL, 1, 0) == 1, true);
 	ASSERT_BOOL_EQ(saveDevelopment(window, state, path), true);
 	ASSERT_BOOL_EQ(files_read(path, &written), true);

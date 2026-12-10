@@ -215,6 +215,7 @@ static const TrainingField trainingFields[] = {
 	{"potential_ability", L"Potential ability", SECTION_PLAYER, 0},
 	{"training_intensity", L"Training intensity", SECTION_PLAYER, 0},
 	{"training_focus", L"Additional focus", SECTION_PLAYER, 0},
+	{"training_role", L"Position/Role/Duty", SECTION_PLAYER, 0},
 	{"height", L"Height (cm)", SECTION_PLAYER, 1},
 	{"weight", L"Weight (kg)", SECTION_PLAYER, 1},
 	{"date_of_birth.day", L"Birth day of year", SECTION_PLAYER, 1},
@@ -383,9 +384,9 @@ enum {
 	TRAINING_TEXT_LENGTH = 48, // the longest value, a session name, with room to spare
 };
 
-// A drop-down's values: each u8 with its name.
+// A drop-down's values: each u8 or u16 with its name.
 typedef struct TrainingChoice {
-	uint8_t id;
+	uint16_t id;
 	const wchar_t *name;
 } TrainingChoice;
 
@@ -439,6 +440,165 @@ static const TrainingChoices intensityChoices = {intensityItems,
 	sizeof intensityItems / sizeof intensityItems[0],
 	false};
 
+// Position/role/duty training keys (knowledge-base section 16): every role and duty the game offers
+// at each position (sub_1419C75A0, sub_1419CBA10), as the game's own position codes make them.
+static const TrainingChoice roleItems[] = {{0, L"Playing position"},
+	{0xb871, L"GK - Goalkeeper (Defend)"},
+	{0xbb31, L"GK - Sweeper Keeper (Defend)"},
+	{0xdb31, L"GK - Sweeper Keeper (Support)"},
+	{0xfb31, L"GK - Sweeper Keeper (Attack)"},
+	{0xb8f3, L"D (R) - Full-Back (Defend)"},
+	{0xd8f3, L"D (R) - Full-Back (Support)"},
+	{0xf8f3, L"D (R) - Full-Back (Attack)"},
+	{0xb933, L"D (R) - Wing-Back (Defend)"},
+	{0xd933, L"D (R) - Wing-Back (Support)"},
+	{0xf933, L"D (R) - Wing-Back (Attack)"},
+	{0xbfb3, L"D (R) - No-Nonsense Full-Back (Defend)"},
+	{0xc033, L"D (R) - Complete Wing-Back (Support)"},
+	{0xe033, L"D (R) - Complete Wing-Back (Attack)"},
+	{0xa1b3, L"D (R) - Inverted Wing-Back (Defend)"},
+	{0xc1b3, L"D (R) - Inverted Wing-Back (Support)"},
+	{0xe1b3, L"D (R) - Inverted Wing-Back (Attack)"},
+	{0xa3b3, L"D (R) - Inverted Full-Back (Defend)"},
+	{0xb8f7, L"D (L) - Full-Back (Defend)"},
+	{0xd8f7, L"D (L) - Full-Back (Support)"},
+	{0xf8f7, L"D (L) - Full-Back (Attack)"},
+	{0xb937, L"D (L) - Wing-Back (Defend)"},
+	{0xd937, L"D (L) - Wing-Back (Support)"},
+	{0xf937, L"D (L) - Wing-Back (Attack)"},
+	{0xbfb7, L"D (L) - No-Nonsense Full-Back (Defend)"},
+	{0xc037, L"D (L) - Complete Wing-Back (Support)"},
+	{0xe037, L"D (L) - Complete Wing-Back (Attack)"},
+	{0xa1b7, L"D (L) - Inverted Wing-Back (Defend)"},
+	{0xc1b7, L"D (L) - Inverted Wing-Back (Support)"},
+	{0xe1b7, L"D (L) - Inverted Wing-Back (Attack)"},
+	{0xa3b7, L"D (L) - Inverted Full-Back (Defend)"},
+	{0xb8b5, L"D (C) - Central Defender (Defend)"},
+	{0x18b5, L"D (C) - Central Defender (Stopper)"},
+	{0x38b5, L"D (C) - Central Defender (Cover)"},
+	{0xbbb5, L"D (C) - Libero (Defend)"},
+	{0xdbb5, L"D (C) - Libero (Support)"},
+	{0xbd75, L"D (C) - Ball-Playing Defender (Defend)"},
+	{0x1d75, L"D (C) - Ball-Playing Defender (Stopper)"},
+	{0x3d75, L"D (C) - Ball-Playing Defender (Cover)"},
+	{0xbe35, L"D (C) - No-Nonsense Centre-Back (Defend)"},
+	{0x1e35, L"D (C) - No-Nonsense Centre-Back (Stopper)"},
+	{0x3e35, L"D (C) - No-Nonsense Centre-Back (Cover)"},
+	{0xa375, L"D (C) - Wide Centre-Back (Defend)"},
+	{0xc375, L"D (C) - Wide Centre-Back (Support)"},
+	{0xe375, L"D (C) - Wide Centre-Back (Attack)"},
+	{0xb938, L"WB (R) - Wing-Back (Defend)"},
+	{0xd938, L"WB (R) - Wing-Back (Support)"},
+	{0xf938, L"WB (R) - Wing-Back (Attack)"},
+	{0xc038, L"WB (R) - Complete Wing-Back (Support)"},
+	{0xe038, L"WB (R) - Complete Wing-Back (Attack)"},
+	{0xa1b8, L"WB (R) - Inverted Wing-Back (Defend)"},
+	{0xc1b8, L"WB (R) - Inverted Wing-Back (Support)"},
+	{0xe1b8, L"WB (R) - Inverted Wing-Back (Attack)"},
+	{0xb93c, L"WB (L) - Wing-Back (Defend)"},
+	{0xd93c, L"WB (L) - Wing-Back (Support)"},
+	{0xf93c, L"WB (L) - Wing-Back (Attack)"},
+	{0xc03c, L"WB (L) - Complete Wing-Back (Support)"},
+	{0xe03c, L"WB (L) - Complete Wing-Back (Attack)"},
+	{0xa1bc, L"WB (L) - Inverted Wing-Back (Defend)"},
+	{0xc1bc, L"WB (L) - Inverted Wing-Back (Support)"},
+	{0xe1bc, L"WB (L) - Inverted Wing-Back (Attack)"},
+	{0xb97a, L"DM - Defensive Midfielder (Defend)"},
+	{0xd97a, L"DM - Defensive Midfielder (Support)"},
+	{0xbbfa, L"DM - Deep-Lying Playmaker (Defend)"},
+	{0xdbfa, L"DM - Deep-Lying Playmaker (Support)"},
+	{0xbdfa, L"DM - Ball-Winning Midfielder (Defend)"},
+	{0xddfa, L"DM - Ball-Winning Midfielder (Support)"},
+	{0xbf3a, L"DM - Anchor (Defend)"},
+	{0xbf7a, L"DM - Half-Back (Defend)"},
+	{0xc07a, L"DM - Regista (Support)"},
+	{0xc23a, L"DM - Roaming Playmaker (Support)"},
+	{0xc33a, L"DM - Segundo Volante (Support)"},
+	{0xe33a, L"DM - Segundo Volante (Attack)"},
+	{0xb9fd, L"M (R) - Wide Midfielder (Defend)"},
+	{0xd9fd, L"M (R) - Wide Midfielder (Support)"},
+	{0xf9fd, L"M (R) - Wide Midfielder (Attack)"},
+	{0xda3d, L"M (R) - Winger (Support)"},
+	{0xfa3d, L"M (R) - Winger (Attack)"},
+	{0xbe7d, L"M (R) - Defensive Winger (Defend)"},
+	{0xde7d, L"M (R) - Defensive Winger (Support)"},
+	{0xc17d, L"M (R) - Wide Playmaker (Support)"},
+	{0xe17d, L"M (R) - Wide Playmaker (Attack)"},
+	{0xc2bd, L"M (R) - Inverted Winger (Support)"},
+	{0xe2bd, L"M (R) - Inverted Winger (Attack)"},
+	{0xb9c1, L"M (L) - Wide Midfielder (Defend)"},
+	{0xd9c1, L"M (L) - Wide Midfielder (Support)"},
+	{0xf9c1, L"M (L) - Wide Midfielder (Attack)"},
+	{0xda01, L"M (L) - Winger (Support)"},
+	{0xfa01, L"M (L) - Winger (Attack)"},
+	{0xbe41, L"M (L) - Defensive Winger (Defend)"},
+	{0xde41, L"M (L) - Defensive Winger (Support)"},
+	{0xc141, L"M (L) - Wide Playmaker (Support)"},
+	{0xe141, L"M (L) - Wide Playmaker (Attack)"},
+	{0xc281, L"M (L) - Inverted Winger (Support)"},
+	{0xe281, L"M (L) - Inverted Winger (Attack)"},
+	{0xb9bf, L"M (C) - Central Midfielder (Defend)"},
+	{0xd9bf, L"M (C) - Central Midfielder (Support)"},
+	{0xf9bf, L"M (C) - Central Midfielder (Attack)"},
+	{0xbbff, L"M (C) - Deep-Lying Playmaker (Defend)"},
+	{0xdbff, L"M (C) - Deep-Lying Playmaker (Support)"},
+	{0xdc3f, L"M (C) - Box-to-Box Midfielder (Support)"},
+	{0xdc7f, L"M (C) - Advanced Playmaker (Support)"},
+	{0xfc7f, L"M (C) - Advanced Playmaker (Attack)"},
+	{0xbdff, L"M (C) - Ball-Winning Midfielder (Defend)"},
+	{0xddff, L"M (C) - Ball-Winning Midfielder (Support)"},
+	{0xc23f, L"M (C) - Roaming Playmaker (Support)"},
+	{0xc27f, L"M (C) - Mezzala (Support)"},
+	{0xe27f, L"M (C) - Mezzala (Attack)"},
+	{0xc2ff, L"M (C) - Carrilero (Support)"},
+	{0xda02, L"AM (R) - Winger (Support)"},
+	{0xfa02, L"AM (R) - Winger (Attack)"},
+	{0xdc42, L"AM (R) - Advanced Playmaker (Support)"},
+	{0xfc42, L"AM (R) - Advanced Playmaker (Attack)"},
+	{0xdd82, L"AM (R) - Inside Forward (Support)"},
+	{0xfd82, L"AM (R) - Inside Forward (Attack)"},
+	{0xfec2, L"AM (R) - Trequartista (Attack)"},
+	{0xc102, L"AM (R) - Wide Target Forward (Support)"},
+	{0xe102, L"AM (R) - Wide Target Forward (Attack)"},
+	{0xe1c2, L"AM (R) - Raumdeuter (Attack)"},
+	{0xc282, L"AM (R) - Inverted Winger (Support)"},
+	{0xe282, L"AM (R) - Inverted Winger (Attack)"},
+	{0xda06, L"AM (L) - Winger (Support)"},
+	{0xfa06, L"AM (L) - Winger (Attack)"},
+	{0xdc46, L"AM (L) - Advanced Playmaker (Support)"},
+	{0xfc46, L"AM (L) - Advanced Playmaker (Attack)"},
+	{0xdd86, L"AM (L) - Inside Forward (Support)"},
+	{0xfd86, L"AM (L) - Inside Forward (Attack)"},
+	{0xfec6, L"AM (L) - Trequartista (Attack)"},
+	{0xc106, L"AM (L) - Wide Target Forward (Support)"},
+	{0xe106, L"AM (L) - Wide Target Forward (Attack)"},
+	{0xe1c6, L"AM (L) - Raumdeuter (Attack)"},
+	{0xc286, L"AM (L) - Inverted Winger (Support)"},
+	{0xe286, L"AM (L) - Inverted Winger (Attack)"},
+	{0xda44, L"AM (C) - Attacking Midfielder (Support)"},
+	{0xfa44, L"AM (C) - Attacking Midfielder (Attack)"},
+	{0xdc44, L"AM (C) - Advanced Playmaker (Support)"},
+	{0xfc44, L"AM (C) - Advanced Playmaker (Attack)"},
+	{0xfec4, L"AM (C) - Trequartista (Attack)"},
+	{0xdfc4, L"AM (C) - Enganche (Support)"},
+	{0xe0c4, L"AM (C) - Shadow Striker (Attack)"},
+	{0xda89, L"ST (C) - Deep-Lying Forward (Support)"},
+	{0xfa89, L"ST (C) - Deep-Lying Forward (Attack)"},
+	{0xfac9, L"ST (C) - Advanced Forward (Attack)"},
+	{0xdc89, L"ST (C) - Target Forward (Support)"},
+	{0xfc89, L"ST (C) - Target Forward (Attack)"},
+	{0xfcc9, L"ST (C) - Poacher (Attack)"},
+	{0xdd09, L"ST (C) - Complete Forward (Support)"},
+	{0xfd09, L"ST (C) - Complete Forward (Attack)"},
+	{0xbe89, L"ST (C) - Pressing Forward (Defend)"},
+	{0xde89, L"ST (C) - Pressing Forward (Support)"},
+	{0xfe89, L"ST (C) - Pressing Forward (Attack)"},
+	{0xfec9, L"ST (C) - Trequartista (Attack)"},
+	{0xc089, L"ST (C) - False Nine (Support)"}};
+static const TrainingChoices roleChoices = {roleItems,
+	sizeof roleItems / sizeof roleItems[0],
+	true};
+
 // Where a Training input's value lives in a development file: a table field (NULL for person_uid
 // and the schedule) and, in a map or the schedule, which of its values.
 typedef struct TrainingTarget {
@@ -453,6 +613,16 @@ static bool trainingCombo(const TrainingTarget *target) {
 	return target->session || target->choices;
 }
 
+// The named values of a table field shown as a drop-down, or NULL.
+static const TrainingChoices *trainingChoices(size_t field) {
+	switch (field) {
+		case DEVELOPMENT_TRAINING_FOCUS: return &focusChoices;
+		case DEVELOPMENT_TRAINING_INTENSITY: return &intensityChoices;
+		case DEVELOPMENT_TRAINING_ROLE: return &roleChoices;
+		default: return NULL;
+	}
+}
+
 static TrainingTarget trainingTarget(const char *id) {
 	static const char schedule[] = "schedule.week1.day";
 	if (strncmp(id, schedule, sizeof schedule - 1) == 0) {
@@ -463,10 +633,7 @@ static TrainingTarget trainingTarget(const char *id) {
 	for (size_t i = 0; i < DEVELOPMENT_FIELD_COUNT; ++i) {
 		const DevelopmentField *field = &developmentFields[i];
 		if (strcmp(field->name, id) == 0) {
-			const TrainingChoices *choices = i == DEVELOPMENT_TRAINING_FOCUS       ? &focusChoices
-																			 : i == DEVELOPMENT_TRAINING_INTENSITY ? &intensityChoices
-																																						 : NULL;
-			return (TrainingTarget){field, 0, false, choices};
+			return (TrainingTarget){field, 0, false, trainingChoices(i)};
 		}
 		bool ratings = field->kind == DEVELOPMENT_RATINGS;
 		if ((!ratings && field->kind != DEVELOPMENT_CATEGORIES) || !dot ||
@@ -3309,7 +3476,7 @@ static const DevelopmentField *findDevelopmentField(const char *name) {
 // The drop-down's text for value `id`: its name, or for one it does not list, an error or (without
 // a blank item) the first item's name.
 static void
-showChoice(TrainingValues *values, const TrainingTarget *target, uint8_t id, wchar_t *text) {
+showChoice(TrainingValues *values, const TrainingTarget *target, uint16_t id, wchar_t *text) {
 	const TrainingChoices *choices = target->choices;
 	const wchar_t *name = choices->blank ? NULL : choices->items[0].name;
 	for (unsigned i = 0; i < choices->count; ++i) {
@@ -3353,7 +3520,7 @@ showEntry(TrainingValues *values, const ConfigField *entry, const DevelopmentFie
 				);
 			}
 		} else if (field && target->field == field && target->choices) {
-			showChoice(values, target, at[0], text);
+			showChoice(values, target, (uint16_t)developmentFormat_value(field, at), text);
 		} else if (field && target->field == field && field->kind == DEVELOPMENT_F32) {
 			(void)swprintf(text, TRAINING_TEXT_LENGTH, L"%02x%02x%02x%02x", at[0], at[1], at[2], at[3]);
 		} else if (field && target->field == field) {
@@ -3535,8 +3702,10 @@ readTrainingInput(HWND window, const WindowState *state, unsigned index, Trainin
 	}
 	if (target->choices) {
 		LRESULT item = SendMessageW(state->trainingInputs[index], CB_GETCURSEL, 0, 0);
-		out->fields[target->field - developmentFields][0] =
-			target->choices->items[item - (target->choices->blank ? 1 : 0)].id;
+		uint16_t id = target->choices->items[item - (target->choices->blank ? 1 : 0)].id;
+		uint8_t *bytes = out->fields[target->field - developmentFields];
+		bytes[0] = (uint8_t)id;
+		bytes[1] = (uint8_t)(id >> 8); // read only for a u16 field
 		return true;
 	}
 	wchar_t text[64] = L"";
@@ -4265,6 +4434,12 @@ static void measureTraining(WindowState *state) {
 									: listWidth(dc, input) + GetSystemMetricsForDpi(SM_CXVSCROLL, state->dpi) +
 											edges + scaled(state, 8);
 		sessionWidth = session ? width : sessionWidth;
+		if (state->trainingTargets[i].choices == &roleChoices) {
+			// Its longest names would push the Player group's other columns off the page: the
+			// closed box clips them, and the open list shows them whole.
+			SendMessageW(input, CB_SETDROPPEDWIDTH, (WPARAM)width, 0);
+			width = width < scaled(state, 240) ? width : scaled(state, 240);
+		}
 		state->trainingInputWidths[i] = width;
 	}
 	SelectObject(dc, oldFont);

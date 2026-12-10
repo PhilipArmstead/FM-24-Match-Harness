@@ -54,6 +54,11 @@ enum GameFunction {
 	RVA_WEEK_SCHEDULE_CALL = 0x38F2BBF,
 	// The player's INDIVIDUAL_TRAINING_INFO, allocated with no focus if missing (sub_142906AB0).
 	RVA_FOCUS_RECORD = 0x2906AB0,
+	// Position/role/duty training (knowledge-base section 16): makes the list's entry of a type for
+	// a position and role|duty the active one, adding it if need be; position 0 deactivates them
+	// (sub_1449A74B0). The game's setter, sub_143906010, calls it and then trains a week at once.
+	RVA_POSITION_TRAINING_SET = 0x49A74B0,
+	RVA_POOL_ALLOCATE = 0x18FEF20, // (pool, bytes): what the setter makes a missing list with
 	// GAME_ACTUAL_PLAYER's vtable slot 664 (sub_144B62B30): brings a player's sharpness, fatigue and
 	// condition up to the game's date from PLAYER_FITNESS_DATE (knowledge-base section 21).
 	RVA_PLAYER_FITNESS_UPDATE = 0x4B62B30,
@@ -113,6 +118,13 @@ enum GameData {
 	RVA_TLS_INDEX = 0x638EEC0,        // fm.exe's _tls_index
 	RVA_TRAINING_MANAGER = 0x63651C8, // [p] + TRAINING_MANAGER_WEEK
 	RVA_PLAYER_MANAGER = 0x642DD60,   // [p]: GAME_ACTUAL_PLAYER, the fitness update's `this`
+	// A position training key's parts to the tactic's bits (sub_1449A8600): u32 position bits by
+	// position code + 15 (26), u64 role bit by role code + 31 (47), u64 duty bit by duty code + 3
+	// (6).
+	RVA_POSITION_CODE_BITS = 0x5C8081C,
+	RVA_ROLE_CODE_BITS = 0x5A13F28,
+	RVA_DUTY_CODE_BITS = 0x5C80958,
+	RVA_POSITION_TRAINING_POOL = 0x63634E8, // [p]: the lists' pool; NULL until one is made
 };
 
 // GAME_MATCH layout.
@@ -180,8 +192,15 @@ enum DatabaseLayout {
 	// Training (knowledge-base/FM24 Training — Attribute Growth.md).
 	// INDIVIDUAL_TRAINING_INFO *, NULL until the first daily training after loading a save.
 	PLAYER_FOCUS_RECORD = 0x170,
-	PLAYER_FITNESS_DATE = 0x150,  // date the fitness update last ran (RVA_PLAYER_FITNESS_UPDATE)
-	PLAYER_FITNESS_STATE = 0x16A, // 6 bytes it keeps with it: u16 state, then flag bytes
+	// vector<POSITION_TRAINING *> * ({begin, end, capacity}), NULL until the game makes one. The
+	// training role is the first entry of type 0 with progress above 0; none is the playing position.
+	PLAYER_POSITION_TRAINING = 0x178,
+	POSITION_TRAINING_KEY = 0x00,      // u16: signed position (bits 0-5), role (6-12), duty (13-15)
+	POSITION_TRAINING_PROGRESS = 0x0A, // s16: above 0 while active; grows with weekly training
+	POSITION_TRAINING_TYPE = 0x17,     // u8: 0 position/role/duty training
+	POSITION_TRAINING_SIZE = 24,       // each entry (pool "POSITION_TRAINING")
+	PLAYER_FITNESS_DATE = 0x150,       // date the fitness update last ran (RVA_PLAYER_FITNESS_UPDATE)
+	PLAYER_FITNESS_STATE = 0x16A,      // 6 bytes it keeps with it: u16 state, then flag bytes
 	// vector<INJURY *> *: begin, end, capacity. The game drops an injury once it has healed.
 	PLAYER_INJURIES = 0xF8,
 	INJURY_START = 0x20, // date: u16 day of year (from 1) | other bits, u16 year
@@ -274,6 +293,16 @@ typedef void (*VoidFn)(void);
 typedef void (*PlayerDevelopFn)(uint8_t *player, bool lastDay, uint8_t flag);
 typedef uint8_t *(*TrainingTeamFn)(uint8_t *manager, uint8_t *player);
 typedef uint8_t *(*FocusRecordFn)(uint8_t **record);
+// `type` 0 is position/role/duty training; `zero` (0) keeps the entry's own +0x12.
+typedef char (*PositionTrainingSetFn)(
+	uint8_t *list,
+	uint8_t *player,
+	int32_t *position,
+	uint64_t roles,
+	uint8_t type,
+	uint16_t zero
+);
+typedef uint8_t *(*PoolAllocateFn)(void *pool, size_t size);
 // `flags` is 1 in the development routine's calls.
 typedef void (*PlayerFitnessUpdateFn)(uint8_t *manager, uint8_t *player, uint16_t flags);
 typedef void (*WeeklyTrainingFn)(

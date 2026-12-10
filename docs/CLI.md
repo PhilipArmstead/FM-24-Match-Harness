@@ -391,6 +391,7 @@ the first month.
 | `training_progress.<category>` (11) | `s8`, −100 to 50 |
 | `training_intensity` | 0 or 1 normal, 2 double, 254 half, 255 the team's workload |
 | `training_focus` | the additional focus by ID (below), 255 none |
+| `training_role` | `u16`: the position/role/duty training key (below), 0 the playing position |
 | `condition`, `sharpness` | 0–10000 |
 | `fatigue` | `s16`; 0 is fresh |
 | `morale` | 0–255 |
@@ -569,8 +570,19 @@ schedules (see the knowledge base, section 18); `develop` doesn't, so
 without a coaching record (it is made when the game first rates the team's
 coaches) don't export these two, and a file with them is refused.
 
-Not in the file yet: rest (the club's rest list) and position/role/duty
-training.
+`training_role` is the position/role/duty the player trains (the
+Development screen's POSITION/ROLE/DUTY menu), as the game's key: bits 0–5
+the signed position code, 6–12 the signed role code, 13–15 the signed duty
+code (knowledge base, section 16). 0 is "Playing position". The Training
+tab's Position/Role/Duty list offers every combination the game's menu
+does, by name; for example `0xb8f3` (47347) is D (R) Full-Back (Defend).
+`develop` and `preview-training` make it the active one without the week of
+training the game runs when you pick a role, and put the player's
+position training back afterwards. A key that isn't a position, role and
+duty is refused, and so is a role for a player the game has never given
+position training if no player in the save has any yet.
+
+Not in the file yet: rest (the club's rest list).
 
 ## Preview a week of training: `preview-training`
 
