@@ -23,6 +23,7 @@ Exporting or rebuilding needs the human manager's upcoming fixture.
 | `encode`                       | No                                          | Convert fixture JSON to binary             |
 | `replace-home`, `replace-away` | Yes                                         | Rebuild one side with another team         |
 | `list-teams`                   | Yes                                         | Export team IDs and names                  |
+| `list-players`                 | Yes                                         | Export player IDs, names and clubs         |
 | `get-player`                   | Yes                                         | Export a player's database values          |
 | `develop`                      | Yes; **changes the game**                   | Simulate a player's training and growth    |
 | `get-development`              | Yes                                         | Export a player's development inputs       |
@@ -224,6 +225,23 @@ one `uniqueId<TAB>short name` line per team. No flags.
 
 ```powershell
 .\fm24ctl.exe list-teams teams.txt
+```
+
+## Export player IDs: `list-players`
+
+```text
+fm24ctl list-players <output.txt>
+```
+
+Write a UTF-8 text file of every player in the loaded database, one
+`uniqueId<TAB>forename<TAB>surname<TAB>common name<TAB>club short name` line
+per player. The common name and club are empty when the player has none. No
+flags. Use it to find a player's unique ID for `get-player`,
+`get-development`, `develop` and the other player commands.
+
+```powershell
+.\fm24ctl.exe list-players players.txt
+Select-String -Path players.txt -Pattern "Abba"
 ```
 
 ## Export player values: `get-player`
