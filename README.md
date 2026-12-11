@@ -76,6 +76,8 @@ reapply your edits. Keep the exported fixture as the manager's upcoming
 match. For older fixtures, `--keep-build` skips rebuilding, but leaves
 pre-match values such as attendance and weather unchanged.
 
+See [running experiments](docs/EXPERIMENTS.md) for the workflow of training and development experiments.
+
 See the [CLI reference](docs/CLI.md) for commands, flags, output formats and
 more examples.
 

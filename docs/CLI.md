@@ -458,23 +458,9 @@ points the player has already earned for month 1, give
 month 2.
 
 A full Premier League game earns a regular senior about 27–33 points, and a
-young player up to twice that. A full U21 game earns about 20–23. To work out
-a month from planned matches, use the game's formula in
-`tools/experiments/match_points.py`, once per kind of match:
-
-```powershell
-python -I ..\tools\experiments\match_points.py --file kellyman.json --matches 3 --minutes 90 `
-    --level 18 --average-ability 136 --opponent-reputation 7000 --month 2
-# 3 x 58 = 174 points
-# {"name": "match_points.month2", "u16": 174},
-# {"name": "matches.month2.count", "u16": 3},
-# {"name": "matches.month2.minutes", "u16": 90}
-```
-
-`--level` is the competition's reputation ÷ 10 (Premier League 18, 1 for
-friendlies), `--average-ability` the average CA of both matchday squads, and
-`--friendly` marks a match that isn't competitive (U21 games appear not to
-be). The player's played level comes from the file.
+young player up to twice that. A full U21 game earns about 20–23. The
+per-match formula is in the knowledge base ("FM24 Training — Attribute
+Growth", §20 "The points formula"); add up a month's matches by hand.
 
 `matches.monthN.count` and `matches.monthN.minutes` plan the same matches for
 match sharpness: how many the player plays in month N, and the minutes in each
