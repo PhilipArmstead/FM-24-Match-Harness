@@ -531,7 +531,9 @@ The rest follow from that order.
 | 60  | 1152921504606846976 | brings ball out of defence                             |
 | 61  | 2305843009213693952 | plays ball with feet                                   |
 
-Whether the engine reads traits during a match hasn't been tested.
+The engine reads most traits during a match, but not all of them change it.
+Over 100 seeds, giving bit 51 to the whole home side changed every match;
+giving either side bit 41 changed none.
 
 ## Every person
 
@@ -804,9 +806,12 @@ manages, it reads only the mentality: changing the AI side's team
 instructions, or a player's role, made no difference to any match. The AI side
 seems to pick its own tactic when the match starts.
 
-The tests so far have only covered mentality and team instructions. Whether
-roles, duties, player instructions, set pieces and opposition instructions
-change results hasn't been measured yet, though they are stored the same way.
+Roles on the side you manage are read: changing one striker from Advanced
+Forward (attack) to Pressing Forward (attack) changed every one of 20 seeds'
+matches and cost about 0.9 goals of goal difference per match (KB "FM24
+Advanced Forward — Attribute Weights"). Whether duties alone, player
+instructions, set pieces and opposition instructions change results hasn't
+been measured yet, though they are stored the same way.
 
 ## Mentality
 
@@ -1501,8 +1506,9 @@ name used above is unique.
 - What most of the unnamed fields are. In a `--full` export many carry a
   `member`, which says where the value lives in the game but not what it
   means.
-- Whether the engine reads the position ratings, roles, duties, player
-  instructions, set pieces and opposition instructions (not tested yet).
+- Whether the engine reads the position ratings, duties, player
+  instructions, set pieces and opposition instructions (not tested yet;
+  roles are read, see [Tactics](#tactics)).
 - Whether the engine reads the [values copied from the
   database](#values-copied-from-the-games-database) (condition, sharpness,
   personality, ...).
