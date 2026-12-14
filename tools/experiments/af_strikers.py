@@ -9,6 +9,7 @@ Run from bin/ with FM24 idle, after role_weights.py `design` has made its fixtur
     python -I ../tools/experiments/af_strikers.py swap
     python -I ../tools/experiments/af_strikers.py penalties
     python -I ../tools/experiments/af_strikers.py fresh
+    python -I ../tools/experiments/af_strikers.py ranking
 
 run: injects each striker into home.player[9] of each opponent's fixture.json and plays
 --batches batches of 100 seeds from 2001 (the weights were fitted on seeds 1-20). Only
@@ -37,6 +38,12 @@ fresh: do the formulas predict strikers they were not built on? Saves the predic
 (fresh-predictions.csv, never rewritten), then plays 12 new strikers on seeds from 2001, all at
 the baseline's morale (18) as well as his condition, sharpness and fatigue. Toney also plays at
 his own morale (2), and Lautaro at 18, against his 13 in `run`. Same resuming.
+
+ranking: are fast dribblers worth more than v3 says? Plays 8 strikers as they are in a newer save
+(results/af_strikers/ranking-check/players, kept apart from the older versions of the same people)
+at the baseline's levels and morale, on seeds from 2001, against predictions.csv. It first
+replays one baseline batch per opponent and stops unless it repeats `run` exactly, because the
+fixtures come from another save. Same resuming.
 """
 
 import argparse
@@ -80,7 +87,9 @@ FRESH = {
     28126166: "Dackers",
     29235374: "Weston",
 }
-NAMES = STRIKERS | FRESH
+FAST = {85139014: "Mbappé", 19302146: "Vinícius", 98028755: "Salah"}
+AERIAL = {18007344: "Lukaku", 29123128: "Calvert-Lewin", 14181375: "González", 719601: "Lewandowski", 34000647: "Giroud"}
+NAMES = STRIKERS | FRESH | FAST | AERIAL
 TONEY, LAUTARO = 29116247, 14110660
 LEVELS = ("condition", "sharpness[0]", "sharpness[1]", "fatigue")
 STATS = ("shots_on_target", "clear_cut_chances", "headers_attempted", "headers_won", "dribbles",
@@ -346,6 +355,50 @@ def fresh(args):
                 print(f"  {NAMES[uid]:<8} morale 18 - {'2' if uid == TONEY else '13'}: {metric:<16} {high - mean:+.3f} ± {1.96 * se:.3f} (p = {p_value((high - mean) / se):.4f})")
 
 
+def replay_baseline():
+    before = {r["opponent"]: r for r in rows_of(RESULTS / "batches.csv") if (int(r["uid"]), r["batch"]) == (BASELINE, "0")}
+    variant = RESULTS / "replay.json"
+    for opponent in OPPONENTS:
+        variant.write_bytes((rw.RESULTS / opponent / "fixture.json").read_bytes())
+        row = rw.play(rw.find_fm24ctl(), variant, f"2001-{2000 + BATCH}", BATCH, BASELINE, "--keep-build", stats=STATS)
+        changed = {k: (before[opponent][k], str(v)) for k, v in row.items() if before[opponent][k] != str(v)}
+        if changed:
+            raise SystemExit(f"{opponent}: the replay differs from `run` (before, now): {changed}")
+        print(f"{opponent}: replay identical", flush=True)
+    variant.unlink()
+
+
+def ranking(args):
+    global RESULTS
+    if args.batches:
+        replay_baseline()
+    before = [{**r, "morale": "run"} for r in rows_of(RESULTS / "batches.csv")]
+    RESULTS = RESULTS / "ranking-check"
+
+    def morale(fixture):
+        next(x for x in fixture["fields"] if x.get("name") == f"home.player[{SLOT}].morale")["u8"] = 18
+
+    table = RESULTS / "ranking.csv"
+    play_versions(table, "morale", (*FAST, *AERIAL), {"18": morale}, 2001, args.batches)
+    rows = rows_of(table)
+    predicted = {int(r["uid"]): r for r in rows_of(RESULTS / "predictions.csv")}
+    base, base_se = cell(before, "morale", BASELINE, "run", outcome, OPPONENTS)
+    result = {u: cell(rows, "morale", u, "18", outcome, OPPONENTS) for u in predicted}
+    models = ("v3", "speed_x_dribbling")
+    print(f"gain over Pearce per match ±95%, then each prediction and its miss ({', '.join(models)})")
+    for uid in sorted(result, key=lambda u: -result[u][0]):
+        gain = result[uid][0] - base
+        print(f"  {NAMES[uid]:<14} {gain:+.3f} ± {1.96 * math.hypot(result[uid][1], base_se):.3f}  "
+              + "  ".join(f"{float(predicted[uid][m]):+.3f} ({gain - float(predicted[uid][m]):+.3f})" for m in models))
+
+    def contrast(value):
+        return statistics.mean(map(value, FAST)) - statistics.mean(map(value, AERIAL))
+
+    se = math.hypot(*(result[u][1] / len(FAST) for u in FAST), *(result[u][1] / len(AERIAL) for u in AERIAL))
+    print(f"fast dribblers - the other five: {contrast(lambda u: result[u][0]):+.3f} ± {1.96 * se:.3f}; predicted "
+          + ", ".join(f"{m} {contrast(lambda u: float(predicted[u][m])):+.3f}" for m in models))
+
+
 def outcome(row):
     return float(row["xg_for"]) - float(row["xg_against"]) + float(row["goals"]) - float(row["xg"])
 
@@ -453,8 +506,9 @@ def main():
     sub.add_parser("swap").add_argument("--batches", type=int, default=20, help="per version and opponent, 100 matches each")
     sub.add_parser("penalties").add_argument("--batches", type=int, default=20, help="per player and opponent, 100 matches each")
     sub.add_parser("fresh").add_argument("--batches", type=int, default=10, help="per player and opponent, 100 matches each")
+    sub.add_parser("ranking").add_argument("--batches", type=int, default=20, help="per player and opponent, 100 matches each")
     args = parser.parse_args()
-    {"run": run, "check": check, "report": report, "finishing": finishing, "swap": swap, "penalties": penalties, "fresh": fresh}[args.mode](args)
+    {"run": run, "check": check, "report": report, "finishing": finishing, "swap": swap, "penalties": penalties, "fresh": fresh, "ranking": ranking}[args.mode](args)
 
 
 if __name__ == "__main__":

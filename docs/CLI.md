@@ -114,6 +114,8 @@ edited player no longer in the line-up. See `harness.log` for the field.
 Use `--keep-build` for older or otherwise non-rebuildable inputs. It changes
 only the seed, leaving the stored attendance, weather and other pre-match
 values unchanged; other seeds can therefore differ from the game's results.
+The fixture must still come from the loaded save or an earlier point in it: in
+a different, earlier save, every seed failed with `deserialize failed`.
 
 A positional argument made solely of digits, commas and hyphens is treated
 as seeds, not an output path. Use a filename such as `2024.csv`, not `2024`.
