@@ -100,6 +100,8 @@ These run one exported fixture with many seeds through the match engine (`fm24ct
 | `goalkeeper.py` | the home keeper's attributes one at a time (goals conceded) |
 | `manager_attributes.py`, `staff_attributes.py` | each manager/staff attribute at max or 1 |
 | `match_focus.py` | every match focus combination |
+| `role_weights.py` | random attribute profiles for one home slot, regression of team xG difference → attribute weights (`design`, `fit`, `score`) |
+| `af_strikers.py` | real strikers, unmodified, in the Advanced Forward slot, against the `role_weights.py` prediction (`run`, `check`, `report`); Finishing 5 vs 20 for a high- and a low-volume striker (`finishing`); two strikers with one attribute or their traits swapped (`swap`); Penalty Taking swapped (`penalties`); 12 new strikers against predictions saved beforehand, at equal morale (`fresh`) |
 | `team_instructions.py` | team instruction bits, `make` then `rank` |
 
 ## 8. Record what you found

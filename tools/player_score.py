@@ -1,0 +1,165 @@
+"""Score a player for a tactical role from his attributes, with weights measured in the match engine.
+
+Run with FM24 running and idle (any directory):
+
+    python -I tools/player_score.py 29243422 AF
+    python -I tools/player_score.py pearce.json AF      # a `fm24ctl get-player` file, offline
+
+Prints:
+- goals/match: expected change in his team's goal difference per match against the
+  same player with every weighted attribute at 10.
+- rating 0-100: 0 is the worst possible profile, 100 the best.
+- own goals/match: how many he scores himself, without and with the team's penalties.
+- the attributes adding and costing the most.
+
+Weights come from results/role_weights/ (KB "FM24 Advanced Forward — Attribute Weights"):
+per shown point, pooled over three opponents, fitted on team xG difference plus the
+player's own goals - xG (xG can't see how well he strikes the ball). Finishing uses its
+dedicated measurement instead (Finishing 5 vs 20 over 24,000 matches). Position and
+role familiarity, set pieces and hidden attributes not in the table are ignored.
+"""
+
+import argparse
+import itertools
+import json
+import math
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+ROLES = {
+    # Advanced Forward (attack), Warrington "424 attacking", slot[9]; 1,800 profiles x 20 seeds
+    # (role_weights.py fit). "a*b" is a product of (shown - 10): Heading pays more with the leap.
+    # "leap" is Jumping Reach counted as at least 10.
+    "AF": {
+        "acceleration": 0.02325, "leap": 0.02132, "pace": 0.01721, "strength": 0.00716,
+        "work_rate": 0.00534, "balance": 0.00485, "heading": 0.00438, "first_touch": 0.00405,
+        "anticipation": 0.00382, "concentration": 0.00333, "agility": 0.00323,
+        "consistency": 0.00319, "determination": 0.00268, "dribbling": 0.00260,
+        "stamina": 0.00248, "technique": 0.00208, "crossing": 0.00203, "positioning": 0.00189,
+        "flair": 0.00177, "bravery": 0.00148, "heading*leap": 0.00141, "weak_foot": 0.00138,
+        "tackling": 0.00119, "aggression": 0.00113, "composure": 0.00110, "vision": 0.00087,
+        "dirtiness": 0.00067, "long_shots": 0.00035, "teamwork": 0.00024, "passing": -0.00014,
+        "natural_fitness": -0.00067, "marking": -0.00087, "off_the_ball": -0.00101,
+        "decisions": -0.00173,
+        # Finishing 5 vs 20, 24,000 matches: the mean of Haaland (0.0075) and Pearce (0.0039)
+        "finishing": 0.0057,
+    },
+}
+
+# His own goals per match: base x exp(sum of weight x (shown - 10)), plus `penalties` if he takes
+# them (role_weights.py fit; af_strikers.py penalties). Finishing: its dedicated test, the mean
+# of ln(goals at 20 / goals at 5) / 15 for Haaland (0.0055) and Pearce (0.0091).
+OWN_GOALS = {
+    "AF": {
+        "base": 0.434, "penalties": 0.175,
+        "weights": {
+            "jumping_reach": 0.0331, "acceleration": 0.0227, "pace": 0.0214, "heading": 0.0098,
+            "balance": 0.0093, "anticipation": 0.0078, "weak_foot": 0.0074, "finishing": 0.0073,
+            "strength": 0.0059, "consistency": 0.0043, "dribbling": 0.0037, "agility": 0.0036,
+            "concentration": 0.0034, "stamina": 0.0033, "heading*jumping_reach": 0.0009,
+        },
+    },
+}
+
+
+def load_ratings(player):
+    """Ratings u8map and name, from a get-player JSON file or a unique ID (via fm24ctl)."""
+    path = Path(player)
+    if not path.is_file():
+        if not player.isdigit():
+            raise SystemExit(f"{player}: not a file or a unique ID")
+        fm24ctl = ROOT / "bin" / "fm24ctl.exe"
+        if not fm24ctl.is_file():
+            raise SystemExit(f"{fm24ctl} not found: build the harness first")
+        path = Path(tempfile.gettempdir()) / f"player_score_{player}.json"
+        subprocess.run([str(fm24ctl), "get-player", player, str(path)], cwd=fm24ctl.parent,
+                       check=True, stdout=subprocess.DEVNULL)
+    try:
+        with path.open(encoding="utf-8") as f:
+            data = json.load(f)
+    finally:
+        if path.name.startswith("player_score_"):
+            path.unlink(missing_ok=True)
+    ratings = next(x["u8map"] for x in data["fields"] if x.get("name") == "ratings")
+    return ratings, data.get("source", player)
+
+
+def shown(ratings, attribute):
+    """Shown 1-20 value, unrounded (the game stores 1-100, five per shown point)."""
+    if attribute == "weak_foot":
+        return min(ratings["left_foot"], ratings["right_foot"]) / 5
+    if attribute == "leap":
+        return max(ratings["jumping_reach"] / 5, 10)
+    return ratings[attribute] / 5
+
+
+def displayed(ratings, attribute):
+    """The value the game shows: (stored + 2) / 5, rounded down, at least 1."""
+    return max(1, (round(shown(ratings, attribute) * 5) + 2) // 5)
+
+
+def limits(attribute):
+    return (10, 20) if attribute == "leap" else (1, 20)
+
+
+def score(ratings, weights):
+    parts = {t: w * math.prod(shown(ratings, a) - 10 for a in t.split("*")) for t, w in weights.items()}
+    goals = sum(parts.values())
+    worst = best = 0
+    paired = {a for t in weights if "*" in t for a in t.split("*")}
+    for a in weights:
+        if "*" not in a and a not in paired:
+            ends = [weights[a] * (v - 10) for v in limits(a)]
+            worst, best = worst + min(ends), best + max(ends)
+    # linear in each attribute alone, so the extremes are at corners
+    corners = [sum(w * math.prod(v[a] - 10 for a in t.split("*")) for t, w in weights.items() if paired.issuperset(t.split("*")))
+               for v in (dict(zip(paired, c)) for c in itertools.product(*map(limits, paired)))]
+    worst, best = worst + min(corners), best + max(corners)
+    return goals, 100 * (goals - worst) / (best - worst), parts
+
+
+def own_goals(ratings, role, penalties=False):
+    model = OWN_GOALS[role]
+    total = sum(w * math.prod(shown(ratings, a) - 10 for a in t.split("*")) for t, w in model["weights"].items())
+    return model["base"] * math.exp(total) + penalties * model["penalties"]
+
+
+def self_test():
+    w = ROLES["AF"]
+    top = {a: (100 if v > 0 else 5) for a, v in w.items() if a not in ("weak_foot", "leap") and "*" not in a}
+    top.update(jumping_reach=100, left_foot=100, right_foot=100 if w["weak_foot"] > 0 else 5)
+    assert abs(score(top, w)[1] - 100) < 1e-9
+    ten = {a: 50 for a in w if a not in ("weak_foot", "leap") and "*" not in a}
+    ten.update(jumping_reach=50, left_foot=50, right_foot=100)
+    assert abs(score(ten, w)[0]) < 1e-9
+    assert abs(own_goals(ten, "AF", True) - 0.609) < 1e-9
+    header = {**ten, "heading": 100, "jumping_reach": 100}
+    assert abs(score(header, w)[0] - 10 * (w["heading"] + w["leap"]) - 100 * w["heading*leap"]) < 1e-9
+    assert score({**ten, "jumping_reach": 5}, w)[0] == score(ten, w)[0]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("player", help="person unique ID, or a `fm24ctl get-player` JSON file")
+    parser.add_argument("role", type=str.upper, choices=sorted(ROLES))
+    args = parser.parse_args()
+    self_test()
+    weights = ROLES[args.role]
+    ratings, name = load_ratings(args.player)
+    goals, rating, parts = score(ratings, weights)
+    # a product has no single value to show, so its part goes to its first attribute
+    for t in [t for t in parts if "*" in t]:
+        parts[t.split("*")[0]] += parts.pop(t)
+    order = sorted(parts, key=parts.get, reverse=True)
+    print(f"{name} as {args.role}: {goals:+.3f} goals/match vs an all-10 player, rating {rating:.0f}/100")
+    print(f"  own goals/match: {own_goals(ratings, args.role):.2f}, or {own_goals(ratings, args.role, True):.2f} as the penalty taker")
+    print("  adds most:  " + ", ".join(f"{a.replace('_', ' ')} {displayed(ratings, a)} ({parts[a]:+.3f})" for a in order[:4]))
+    print("  costs most: " + ", ".join(f"{a.replace('_', ' ')} {displayed(ratings, a)} ({parts[a]:+.3f})" for a in order[::-1][:4]))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
