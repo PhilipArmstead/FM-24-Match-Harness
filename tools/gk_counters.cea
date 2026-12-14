@@ -1,0 +1,67 @@
+{ Cheat Engine auto-assemble: count calls to the goalkeeper match-engine functions.
+  gkCount+00 ME_GK_SaveAttempt (sub_144513020)   +08 ME_GK_ComeOffLine (sub_14450A690)
+  gkCount+10 ME_GK_RushDecision (sub_14450E2F0)  +18 ME_Player_ReceiveBall (sub_1444691C0)
+  Each hook replaces the first three pushes (6 bytes) of the function. Enable only while no match is
+  running (patching code other threads are executing can crash the game), then run fm24ctl and read
+  the counters. Through the MCP, run the body without [ENABLE]/[DISABLE]. }
+
+[ENABLE]
+alloc(gkCode,$256,"fm.exe"+4513020)
+alloc(gkCount,$32,"fm.exe"+4513020)
+registersymbol(gkCount)
+label(gkSave)
+label(gkOffLine)
+label(gkRush)
+label(gkReceive)
+
+gkCode:
+gkSave:
+  lock inc qword ptr [gkCount]
+  push r15
+  push r14
+  push r13
+  jmp 144513026
+gkOffLine:
+  lock inc qword ptr [gkCount+8]
+  push r15
+  push r14
+  push r13
+  jmp 14450A696
+gkRush:
+  lock inc qword ptr [gkCount+10]
+  push r15
+  push r14
+  push r13
+  jmp 14450E2F6
+gkReceive:
+  lock inc qword ptr [gkCount+18]
+  push r15
+  push r14
+  push r13
+  jmp 1444691C6
+
+144513020:
+  jmp gkSave
+  nop
+14450A690:
+  jmp gkOffLine
+  nop
+14450E2F0:
+  jmp gkRush
+  nop
+1444691C0:
+  jmp gkReceive
+  nop
+
+[DISABLE]
+144513020:
+  db 41 57 41 56 41 55
+14450A690:
+  db 41 57 41 56 41 55
+14450E2F0:
+  db 41 57 41 56 41 55
+1444691C0:
+  db 41 57 41 56 41 55
+unregistersymbol(gkCount)
+dealloc(gkCode)
+dealloc(gkCount)
