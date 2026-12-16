@@ -4,6 +4,7 @@ Run from bin/ on Windows, with the harness built there and FM24 idle after
 "Simulate Match", before "Continue":
 
     python -I ../tools/experiments/role_weights.py design --slot 10 --opponent "Barrow" --profiles 400 --seeds 1-50
+    python -I ../tools/experiments/role_weights.py design --slot 9 --opponent Woking --profiles 600 --seeds 1-20 --range 13 20 --label top-13/Woking --keep-build
     python -I ../tools/experiments/role_weights.py fit
     python -I ../tools/experiments/role_weights.py score 2000040347 2000334661
 
@@ -77,10 +78,10 @@ def fm24ctl_run(fm24ctl, *args):
     subprocess.run([str(fm24ctl), *map(str, args)], cwd=fm24ctl.parent, check=True, stdout=subprocess.DEVNULL)
 
 
-def profile(index):
-    """Shown values (5-20) of VARIED for profile `index`, the same on every invocation."""
-    rng = random.Random(f"role_weights-{index}")
-    return {a: rng.randint(5, 20) for a in VARIED}
+def profile(index, low=5, high=20):
+    """Shown values (low-high) of VARIED for profile `index`, the same on every invocation."""
+    rng = random.Random(f"role_weights-{index}" if (low, high) == (5, 20) else f"role_weights-{low}-{high}-{index}")
+    return {a: rng.randint(low, high) for a in VARIED}
 
 
 def apply_profile(ratings, shown):
@@ -155,7 +156,7 @@ def design(args):
     fm24ctl = find_fm24ctl()
     count = seed_count(args.seeds)
     label = re.sub(r"[^\w-]+", "_", args.opponent or "next-opponent")
-    directory = RESULTS / label
+    directory = RESULTS / (args.label or label)
     directory.mkdir(parents=True, exist_ok=True)
     base = directory / "fixture.json"
     if not base.is_file():
@@ -185,13 +186,13 @@ def design(args):
     started = time.perf_counter()
     todo = [i for i in range(args.profiles) if i not in done]
     for n, i in enumerate(todo, 1):
-        shown = profile(i)
+        shown = profile(i, *args.range)
         with base.open(encoding="utf-8") as f:
             fixture = json.load(f)
         apply_profile(ratings_of(fixture, args.slot), shown)
         with variant.open("w", encoding="utf-8") as f:
             json.dump(fixture, f, ensure_ascii=False)
-        row = play(fm24ctl, variant, args.seeds, count, uid)
+        row = play(fm24ctl, variant, args.seeds, count, uid, *(["--keep-build"] if args.keep_build else []))
         with table.open("a", encoding="utf-8", newline="") as f:
             csv.DictWriter(f, fieldnames=header).writerow({"profile": i, "slot": args.slot, "seeds": args.seeds, **shown, **row})
         elapsed = time.perf_counter() - started
@@ -336,6 +337,9 @@ def main():
     d.add_argument("--opponent", help="away team for replace-away (ID or short name); omit for the real opponent")
     d.add_argument("--profiles", type=int, default=400)
     d.add_argument("--seeds", default="1-50")
+    d.add_argument("--range", type=int, nargs=2, default=(5, 20), metavar=("LOW", "HIGH"), help="shown range of each varied attribute")
+    d.add_argument("--label", help="results subfolder instead of the opponent's name, e.g. top-13/Woking (fit reads only */profiles.csv)")
+    d.add_argument("--keep-build", action="store_true", help="for an old fixture.json copied into the folder: the save has moved on")
     sub.add_parser("fit")
     s = sub.add_parser("score")
     s.add_argument("ids", nargs="+", type=int, help="person unique IDs")

@@ -15,7 +15,8 @@ Prints:
 Weights come from results/role_weights/ (KB "FM24 Advanced Forward — Attribute Weights"):
 per shown point, pooled over three opponents, fitted on team xG difference plus the
 player's own goals - xG (xG can't see how well he strikes the ball). Finishing uses its
-dedicated measurement instead (Finishing 5 vs 20 over 24,000 matches). Position and
+dedicated measurement instead (Finishing 5 vs 20 over 24,000 matches). The AF score is formula v4:
+the linear weights plus BENDS (pace and height pay more in a good player). Position and
 role familiarity, set pieces and hidden attributes not in the table are ignored.
 """
 
@@ -48,6 +49,14 @@ ROLES = {
         # Finishing 5 vs 20, 24,000 matches: the mean of Haaland (0.0075) and Pearce (0.0039)
         "finishing": 0.0057,
     },
+}
+
+# v4 (2026-12-16): pace and height pay more in a good player. goals += c * p * max(0, goals), where
+# goals is the linear score above and p is its part from these terms (role_weights.py design
+# --range 13 20; fitted on 3,600 profiles in results/role_weights/top-13/v4.py, z = 6.4).
+# The experiment scripts call score() without it, as v3, to keep their recorded predictions.
+BENDS = {
+    "AF": (0.191, ("acceleration", "pace", "leap")),
 }
 
 # His own goals per match: base x exp(sum of weight x (shown - 10)), plus `penalties` if he takes
@@ -106,7 +115,8 @@ def limits(attribute):
     return (10, 20) if attribute == "leap" else (1, 20)
 
 
-def score(ratings, weights):
+def score(ratings, weights, bend=None):
+    """(goals/match vs an all-10 player, rating 0-100, part per term); `bend` is a BENDS entry, None for v3."""
     parts = {t: w * math.prod(shown(ratings, a) - 10 for a in t.split("*")) for t, w in weights.items()}
     goals = sum(parts.values())
     worst = best = 0
@@ -119,6 +129,15 @@ def score(ratings, weights):
     corners = [sum(w * math.prod(v[a] - 10 for a in t.split("*")) for t, w in weights.items() if paired.issuperset(t.split("*")))
                for v in (dict(zip(paired, c)) for c in itertools.product(*map(limits, paired)))]
     worst, best = worst + min(corners), best + max(corners)
+    if bend:
+        # c * p * goals is c * goals * part for each speed term, so it is shared out that way; it only grows
+        # with each attribute, so the best profile has the largest bend and the worst (goals < 0) none
+        c, terms = bend
+        if goals > 0:
+            for t in terms:
+                parts[t] *= 1 + c * goals
+            goals += c * goals * sum(parts[t] for t in terms) / (1 + c * goals)
+        best += c * best * sum(weights[t] * (limits(t)[1] - 10) for t in terms)
     return goals, 100 * (goals - worst) / (best - worst), parts
 
 
@@ -140,6 +159,15 @@ def self_test():
     header = {**ten, "heading": 100, "jumping_reach": 100}
     assert abs(score(header, w)[0] - 10 * (w["heading"] + w["leap"]) - 100 * w["heading*leap"]) < 1e-9
     assert score({**ten, "jumping_reach": 5}, w)[0] == score(ten, w)[0]
+    bend = BENDS["AF"]
+    assert abs(score(top, w, bend)[1] - 100) < 1e-9
+    assert score(ten, w, bend)[0] == 0
+    fast = {**ten, "pace": 100}
+    assert abs(score(fast, w, bend)[0] - (10 * w["pace"] + bend[0] * (10 * w["pace"]) ** 2)) < 1e-12
+    goals, _, parts = score(fast, w, bend)
+    assert abs(sum(parts.values()) - goals) < 1e-12
+    slow = {**ten, "pace": 5}
+    assert score(slow, w, bend)[0] == score(slow, w)[0]
 
 
 def main():
@@ -150,7 +178,7 @@ def main():
     self_test()
     weights = ROLES[args.role]
     ratings, name = load_ratings(args.player)
-    goals, rating, parts = score(ratings, weights)
+    goals, rating, parts = score(ratings, weights, BENDS.get(args.role))
     # a product has no single value to show, so its part goes to its first attribute
     for t in [t for t in parts if "*" in t]:
         parts[t.split("*")[0]] += parts.pop(t)

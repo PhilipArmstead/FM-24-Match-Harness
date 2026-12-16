@@ -10,6 +10,13 @@ Run from bin/ with FM24 idle, after role_weights.py `design` has made its fixtur
     python -I ../tools/experiments/af_strikers.py penalties
     python -I ../tools/experiments/af_strikers.py fresh
     python -I ../tools/experiments/af_strikers.py ranking
+    python -I ../tools/experiments/af_strikers.py transplant
+    python -I ../tools/experiments/af_strikers.py groups
+    python -I ../tools/experiments/af_strikers.py split
+    python -I ../tools/experiments/af_strikers.py bigmatch
+    python -I ../tools/experiments/af_strikers.py fullcopy
+    python -I ../tools/experiments/af_strikers.py extremes --attributes stamina anticipation --table extremes
+    python -I ../tools/experiments/af_strikers.py fair
 
 run: injects each striker into home.player[9] of each opponent's fixture.json and plays
 --batches batches of 100 seeds from 2001 (the weights were fitted on seeds 1-20). Only
@@ -44,6 +51,38 @@ ranking: are fast dribblers worth more than v3 says? Plays 8 strikers as they ar
 at the baseline's levels and morale, on seeds from 2001, against predictions.csv. It first
 replays one baseline batch per opponent and stops unless it repeats `run` exactly, because the
 fixtures come from another save. Same resuming.
+
+transplant: are the 34 varied attributes enough to explain the best strikers? Plays Pearce with
+those of Mbappé (the ranking version), Osimhen and Haaland, all else his own, on seeds from 2001.
+Saves both predictions (transplant-predictions.csv, never rewritten): the real striker's measured
+gain, and v3's. Same replay check and resuming.
+
+groups: what else makes Mbappé and Osimhen better than that? Plays the `transplant` Pearce with one
+group of their other values added (GROUPS), on the same seeds, and compares with `transplant`.
+Same replay check and resuming.
+
+split: the same with the "hidden" group split in four (SPLITS), in split.csv.
+
+bigmatch: which of Important Matches and Pressure matters? Plays Pearce with each at 5 and at 20,
+the other his own, on seeds from 2001, then prints each 5 -> 20 effect. Same replay check and resuming.
+
+extremes: bigmatch for any --attributes (ratings, or pressure), into <--table>.csv; with --donor,
+on the `transplant` Pearce with that striker's 34 attributes instead of Pearce as he is; --values for
+other levels than 5 and 20, e.g. `--attributes pos_st --values 15 20 --table striker-rating`.
+
+fullcopy: groups with all four groups at once: everything but traits, morale, Penalty Taking and the
+person ID. Does Pearce then match the real striker?
+
+teammates: does the order hold with elite team-mates? Pearce and 11 tested strikers (MATES) as the AF
+with Man City's best natural player in each other slot (CITY; each keeps the slot's familiarity and
+takes the replaced man's condition, sharpness, fatigue and morale), against Arsenal only, morale 18.
+Compares with their earlier Arsenal results with Warrington team-mates and with v4. Same replay check.
+
+fair: test D2, a fair test of v3 and the forum formulas on 10 strikers never played before (FAIR,
+from the newer save's files in ranking-check/analysis/new, copied to fair/players). Saves every
+prediction first (fair/predictions.csv, never rewritten): v3's gain and own goals, and the raw
+scores of PL 3.1's match part and the FM27 ST weights, which are put on a line fitted to the 27
+earlier results. Plays them at morale 18 like `ranking`, with the same replay check and resuming.
 """
 
 import argparse
@@ -89,7 +128,19 @@ FRESH = {
 }
 FAST = {85139014: "Mbappé", 19302146: "Vinícius", 98028755: "Salah"}
 AERIAL = {18007344: "Lukaku", 29123128: "Calvert-Lewin", 14181375: "González", 719601: "Lewandowski", 34000647: "Giroud"}
-NAMES = STRIKERS | FRESH | FAST | AERIAL
+FAIR = {
+    48043873: "Kolo Muani",
+    93070286: "Isak",
+    28100266: "Rashford",
+    19306929: "Rodrygo",
+    14183207: "Julián Álvarez",
+    85071175: "Ben Yedder",
+    43010773: "Immobile",
+    86047798: "Franklin González",
+    2000298715: "Mikey Moore",
+    2000207486: "Andrés González",
+}
+NAMES = STRIKERS | FRESH | FAST | AERIAL | FAIR
 TONEY, LAUTARO = 29116247, 14110660
 LEVELS = ("condition", "sharpness[0]", "sharpness[1]", "fatigue")
 STATS = ("shots_on_target", "clear_cut_chances", "headers_attempted", "headers_won", "dribbles",
@@ -399,6 +450,269 @@ def ranking(args):
           + ", ".join(f"{m} {contrast(lambda u: float(predicted[u][m])):+.3f}" for m in models))
 
 
+def forum_inputs(fields, prefix=""):
+    """Shown values by name, the personality 1-20 ones included, for the forum formulas."""
+    g = {x["name"][len(prefix):]: x for x in fields if x.get("name", "").startswith(prefix)}
+    q = {k: v / 5 for k, v in g["ratings"]["u8map"].items()}
+    q.update({k.removeprefix("personality."): float(g[k]["u8"]) for k in g if k.startswith("personality.")})
+    return q
+
+
+def curve(points):
+    points = sorted(points.items())
+
+    def value(x):
+        x = min(20, max(1, x))
+        for (x0, y0), (x1, y1) in zip(points, points[1:]):
+            if x <= x1:
+                return (y0 + (y1 - y0) * (x - x0) / (x1 - x0)) / 100
+    return value
+
+
+# FM27 ST weights (fm27666), without their professionalism and sportsmanship terms, which were held at Pearce's
+FM27 = {k: (w, curve(p)) for k, (w, p) in {
+    "pace": (100, {1: 0, 4: 17, 8: 39, 12: 64, 16: 85, 20: 100}), "acceleration": (92, {1: 0, 4: 15, 8: 38, 12: 61, 16: 81, 20: 100}),
+    "jumping_reach": (79, {1: 0, 4: 5, 8: 17, 12: 41, 16: 67, 20: 100}), "anticipation": (46, {1: 0, 4: 14, 8: 46, 12: 59, 16: 86, 20: 100}),
+    "stamina": (43, {1: 0, 4: 21, 8: 41, 12: 56, 16: 89, 20: 100}), "finishing": (37, {1: 0, 4: 10, 8: 17, 12: 42, 16: 76, 20: 100}),
+    "balance": (32, {1: 0, 4: 0, 8: 34, 12: 54, 16: 73, 20: 100}), "strength": (30, {1: 0, 4: 6, 8: 46, 12: 61, 16: 100, 20: 100}),
+    "concentration": (23, {1: 0, 4: 9, 8: 30, 12: 53, 16: 75, 20: 100}), "dribbling": (20, {1: 0, 4: 24, 8: 45, 12: 56, 16: 98, 20: 100}),
+    "pressure": (16, {1: 0, 4: 54, 8: 66, 12: 78, 16: 99, 20: 100}), "consistency": (14, {1: 0, 4: 8, 8: 43, 12: 53, 16: 79, 20: 100}),
+    "agility": (10, {1: 0, 4: 15, 8: 71, 12: 84, 16: 98, 20: 100}), "work_rate": (10, {1: 0, 2: 27, 3: 54, 4: 81, 6: 91, 8: 98, 9: 100, 20: 100}),
+    "weak": (7, {1: 0, 4: 5, 6: 26, 8: 48, 10: 74, 11: 87, 12: 100, 20: 100})}.items()}
+
+
+def forum_scores(q):
+    """{formula: raw score}; scales differ, so they are compared through a fitted line."""
+    pl31 = (rw.ROOT / "results" / "af_strikers" / "ranking-check" / "analysis" / "pl31-match-only.txt").read_text(encoding="utf-8").strip()
+    z = {**q, "weak": min(q["left_foot"], q["right_foot"])}
+    fm27 = sum(w * c(z[k]) for k, (w, c) in FM27.items()) + 13.5 * FM27["pace"][1](z["pace"]) * FM27["acceleration"][1](z["acceleration"])
+    return {"pl31": eval(pl31.replace("^", "**"), {}, dict(q)), "fm27": fm27}
+
+
+def earlier27(before):
+    """[(gain over Pearce, forum inputs)] for the 27 earlier results, as in the comparison with the forum formulas."""
+    base = cell(before, "morale", BASELINE, "run", outcome, OPPONENTS)[0]
+    ranking_dir = RESULTS / "ranking-check"
+    sets = [(STRIKERS, before, "run", RESULTS),
+            (FRESH, rows_of(RESULTS / "fresh.csv"), "18", RESULTS),
+            ({**FAST, **AERIAL}, rows_of(ranking_dir / "ranking.csv"), "18", ranking_dir)]
+    return [(cell(rows, "morale", uid, version, outcome, OPPONENTS)[0] - base,
+             forum_inputs(load(folder / "players" / f"{uid}.json")["fields"]))
+            for uids, rows, version, folder in sets for uid in uids if uid != BASELINE]
+
+
+def fair(args):
+    global RESULTS
+    if args.batches:
+        replay_baseline()
+    before = [{**r, "morale": "run"} for r in rows_of(RESULTS / "batches.csv")]
+    old = earlier27(before)
+    assert len(old) == 27, len(old)
+    fixture = load(rw.RESULTS / OPPONENTS[0] / "fixture.json")
+    pearce = forum_scores(forum_inputs(fixture["fields"], f"home.player[{SLOT}]."))
+    source = RESULTS / "ranking-check" / "analysis" / "new"
+    RESULTS = RESULTS / "fair"
+    path = RESULTS / "predictions.csv"
+    if not path.is_file():
+        (RESULTS / "players").mkdir(parents=True, exist_ok=True)
+        weights = player_score.ROLES["AF"]
+        base = player_score.score(rw.ratings_of(fixture, SLOT), weights)[0]
+        ours = max(rw.ratings_of(fixture, i)["penalty_taking"] for i in range(11) if i != SLOT)
+        for uid in FAIR:
+            target = RESULTS / "players" / f"{uid}.json"
+            if not target.is_file():
+                target.write_bytes((source / f"{uid}.json").read_bytes())
+            ratings = player_score.load_ratings(str(target))[0]
+            taker = ratings["penalty_taking"] > ours
+            scores = forum_scores(forum_inputs(load(target)["fields"]))
+            append(path, {"uid": uid, "player": FAIR[uid], "v3": round(player_score.score(ratings, weights)[0] - base, 4),
+                          "own_goals": round(player_score.own_goals(ratings, "AF", taker), 4), "taker": int(taker),
+                          **{f: round(scores[f] - pearce[f], 4) for f in scores}})
+
+    def morale(fixture):
+        next(x for x in fixture["fields"] if x.get("name") == f"home.player[{SLOT}].morale")["u8"] = 18
+
+    table = RESULTS / "fair.csv"
+    play_versions(table, "morale", FAIR, {"18": morale}, 2001, args.batches)
+    rows = rows_of(table)
+    if not rows:
+        return
+    predicted = {int(r["uid"]): r for r in rows_of(path)}
+    base, base_se = cell(before, "morale", BASELINE, "run", outcome, OPPONENTS)
+    lines = {f: statistics.linear_regression([forum_scores(q)[f] - pearce[f] for _, q in old], [g for g, _ in old]) for f in pearce}
+    v3_line = statistics.linear_regression([player_score.score({k: v * 5 for k, v in q.items()}, player_score.ROLES["AF"])[0]
+                                            - player_score.score(rw.ratings_of(fixture, SLOT), player_score.ROLES["AF"])[0] for _, q in old],
+                                           [g for g, _ in old])
+    models = {"v3": lambda p: float(p["v3"]),
+              "v3 line": lambda p: v3_line.intercept + v3_line.slope * float(p["v3"]),
+              **{f"{f} line": (lambda f: lambda p: lines[f].intercept + lines[f].slope * float(p[f]))(f) for f in lines}}
+    batches = len({r["batch"] for r in rows})
+    print(f"\n{batches} rounds; gain over Pearce per match ±95%, then each prediction and its miss ({', '.join(models)}); own goals and v3's")
+    gains, goals = {}, {}
+    for uid in FAIR:
+        mean, se = cell(rows, "morale", uid, "18", outcome, OPPONENTS)
+        gains[uid] = mean - base
+        goals[uid] = cell(rows, "morale", uid, "18", VALUES["own goals"], OPPONENTS)[0]
+        p = predicted[uid]
+        print(f"  {FAIR[uid]:<18} {gains[uid]:+.3f} ± {1.96 * math.hypot(se, base_se):.3f}  "
+              + "  ".join(f"{m(p):+.3f} ({gains[uid] - m(p):+.3f})" for m in models.values())
+              + f"   {goals[uid]:.3f} {float(p['own_goals']):.3f}")
+    print("summary: mean miss, RMS miss, correlation with the measured gains")
+    for name, m in models.items():
+        misses = [gains[u] - m(predicted[u]) for u in FAIR]
+        print(f"  {name:<10} {statistics.mean(misses):+.3f}  {math.sqrt(statistics.mean(x * x for x in misses)):.3f}  "
+              f"{statistics.correlation([m(predicted[u]) for u in FAIR], [gains[u] for u in FAIR]):.3f}")
+    misses = [goals[u] - float(predicted[u]["own_goals"]) for u in FAIR]
+    print(f"  own goals  {statistics.mean(misses):+.3f}  {math.sqrt(statistics.mean(x * x for x in misses)):.3f}")
+
+
+def elite():
+    """{name: (uid, player file, his own matches)}"""
+    return {
+        "Mbappé": (85139014, RESULTS / "ranking-check" / "players" / "85139014.json", RESULTS / "ranking-check" / "ranking.csv"),
+        "Osimhen": (13158205, RESULTS / "players" / "13158205.json", RESULTS / "fresh.csv"),
+        "Haaland": (29179241, RESULTS / "players" / "29179241.json", RESULTS / "batches.csv"),
+    }
+
+
+COPIED = [a for a in rw.VARIED if a != "weak_foot"] + ["left_foot", "right_foot"]
+
+
+def transplant(args):
+    donors = elite()
+    ratings = {name: player_score.load_ratings(str(path))[0] for name, (_, path, _) in donors.items()}
+    real = {name: [{**r, "donor": "real"} for r in rows_of(path) if int(r["uid"]) == uid and r.get("morale", "18") == "18"]
+            for name, (uid, _, path) in donors.items()}
+    pearce = [{**r, "donor": "real"} for r in rows_of(RESULTS / "batches.csv")]
+    base, base_se = cell(pearce, "donor", BASELINE, "real", outcome, OPPONENTS)
+    predictions = RESULTS / "transplant-predictions.csv"
+    if not predictions.is_file():
+        weights = player_score.ROLES["AF"]
+        own = player_score.score(rw.ratings_of(load(rw.RESULTS / OPPONENTS[0] / "fixture.json"), SLOT), weights)[0]
+        for name, (uid, _, _) in donors.items():
+            append(predictions, {"donor": name, "enough": round(cell(real[name], "donor", uid, "real", outcome, OPPONENTS)[0] - base, 4),
+                                 "v3": round(player_score.score(ratings[name], weights)[0] - own, 4)})
+    if args.batches:
+        replay_baseline()
+    versions = {name: lambda fixture, name=name: rw.ratings_of(fixture, SLOT).update({a: ratings[name][a] for a in COPIED})
+                for name in donors}
+    table = RESULTS / "transplant.csv"
+    play_versions(table, "donor", (BASELINE,), versions, 2001, args.batches)
+    rows = rows_of(table)
+    print("gain over Pearce per match ±95%; minus the real striker's; minus v3's prediction")
+    for r in rows_of(predictions):
+        name = r["donor"]
+        mean, se = cell(rows, "donor", BASELINE, name, outcome, OPPONENTS)
+        real_se = cell(real[name], "donor", donors[name][0], "real", outcome, OPPONENTS)[1]
+        gain, gain_se = mean - base, math.hypot(se, base_se)
+        print(f"  {name:<8} {gain:+.3f} ± {1.96 * gain_se:.3f}   {gain - float(r['enough']):+.3f} ± {1.96 * math.hypot(se, real_se):.3f}"
+              f"   {gain - float(r['v3']):+.3f} ± {1.96 * gain_se:.3f}")
+    print("per match, Pearce with his attributes minus the real striker ±95%")
+    for metric, value in VALUES.items():
+        line = f"  {metric:<16}"
+        for name, (uid, _, _) in donors.items():
+            (mean, se), (his, his_se) = cell(rows, "donor", BASELINE, name, value, OPPONENTS), cell(real[name], "donor", uid, "real", value, OPPONENTS)
+            line += f"   {name} {mean - his:+.3f} ± {1.96 * math.hypot(se, his_se):.3f}"
+        print(line)
+
+
+HIDDEN = ("important_matches", "leadership", "versatility", "injury_proneness")
+GROUPS = {  # name: (fields, ratings); traits, morale and Penalty Taking were ruled out before
+    "hidden": (["personality." + p for p in ("ambition", "pressure", "professionalism", "loyalty", "sportsmanship",
+                                             "temperament", "adaptability")], lambda a: a in HIDDEN),
+    "body": (["height", "weight", "age"], lambda a: False),
+    "status": (["current_ability", "home_reputation", "current_reputation", "world_reputation", "last_transfer_fee",
+                "nationality"], lambda a: False),
+    "positions": (["preferred_position"], lambda a: a not in (*COPIED, *HIDDEN, "penalty_taking")),  # and set pieces, goalkeeping
+}
+
+
+SPLITS = {  # the "hidden" group in four
+    "big matches": (["personality.pressure"], lambda a: a == "important_matches"),
+    "leadership": ([], lambda a: a == "leadership"),
+    "personality": (["personality." + p for p in ("ambition", "professionalism", "loyalty", "sportsmanship", "temperament",
+                                                  "adaptability")], lambda a: False),
+    "versatility": ([], lambda a: a in ("versatility", "injury_proneness")),
+}
+
+
+def add_group(fixture, player, group):
+    names, wanted = group
+    source = {x["name"]: x for x in player["fields"] if "name" in x}
+    target = {x["name"]: x for x in fixture["fields"] if "name" in x}
+    for name in names:
+        target[f"home.player[{SLOT}].{name}"].update({k: v for k, v in source[name].items() if k != "name"})
+    rw.ratings_of(fixture, SLOT).update({a: v for a, v in source["ratings"]["u8map"].items() if wanted(a)})
+
+
+FULL = {"all": ([n for names, _ in GROUPS.values() for n in names], lambda a: any(w(a) for _, w in GROUPS.values()))}
+
+
+def groups(args, parts=GROUPS, name="groups"):
+    donors = {name: elite()[name] for name in ("Mbappé", "Osimhen")}
+    players = {name: load(path) for name, (_, path, _) in donors.items()}
+
+    def edit(name, group):
+        def apply(fixture):
+            ratings = next(x["u8map"] for x in players[name]["fields"] if x.get("name") == "ratings")
+            rw.ratings_of(fixture, SLOT).update({a: ratings[a] for a in COPIED})
+            add_group(fixture, players[name], parts[group])
+        return apply
+
+    if args.batches:
+        replay_baseline()
+    table = RESULTS / f"{name}.csv"
+    play_versions(table, "version", (BASELINE,), {f"{n} {g}": edit(n, g) for n in donors for g in parts}, 2001, args.batches)
+    rows, without = rows_of(table), rows_of(RESULTS / "transplant.csv")
+    for metric, value in {"outcome": outcome, **VALUES}.items():
+        before = {n: cell(without, "donor", BASELINE, n, value, OPPONENTS) for n in donors}
+        result = {}
+        for g in parts:
+            changes = [(m - before[n][0], math.hypot(se, before[n][1]))
+                       for n in donors for m, se in [cell(rows, "version", BASELINE, f"{n} {g}", value, OPPONENTS)]]
+            result[g] = [*changes, (statistics.mean(c for c, _ in changes), math.hypot(*(se for _, se in changes)) / len(changes))]
+        adjusted = holm([p_value(r[-1][0] / r[-1][1]) for r in result.values()])
+        print(f"{metric}: change from adding each part, per match ±95% ({', '.join(donors)}, mean; Holm p of the mean)")
+        for (g, r), p in zip(result.items(), adjusted):
+            print(f"  {g:<10}" + "".join(f"   {c:+.3f} ± {1.96 * se:.3f}" for c, se in r) + f"   p = {p:.4f}")
+
+
+def bigmatch(args):
+    extremes(argparse.Namespace(batches=args.batches, attributes=("important_matches", "pressure"), donor=None, table="bigmatch"))
+
+
+def extremes(args):
+    donor = load(elite()[args.donor][1]) if args.donor else None
+    donor_ratings = donor and next(x["u8map"] for x in donor["fields"] if x.get("name") == "ratings")
+
+    def set_to(attribute, value):
+        def edit(fixture):
+            if donor:
+                rw.ratings_of(fixture, SLOT).update({a: donor_ratings[a] for a in COPIED})
+            if attribute == "pressure":
+                next(x for x in fixture["fields"] if x.get("name") == f"home.player[{SLOT}].personality.pressure")["u8"] = value
+            else:  # position ratings are stored 1-20, the others 5-100
+                rw.ratings_of(fixture, SLOT)[attribute] = value if attribute.startswith("pos_") else value * 5
+        return edit
+
+    attributes = args.attributes
+    if args.batches:
+        replay_baseline()
+    table = RESULTS / f"{args.table}.csv"
+    play_versions(table, "version", (BASELINE,), {f"{a} {v}": set_to(a, v) for a in attributes for v in args.values}, 2001, args.batches)
+    rows = rows_of(table)
+    low_v, high_v = args.values
+    for label, opponents in scopes():
+        print(f"\n{label}: per match, Pearce{' with ' + args.donor + chr(39) + 's 34' if args.donor else ''} with each at {low_v} and {high_v}, effect ±95% (per point: / {high_v - low_v})")
+        for metric, value in {"outcome": outcome, **VALUES}.items():
+            line = f"  {metric:<16}"
+            for a in attributes:
+                (low, low_se), (high, high_se) = (cell(rows, "version", BASELINE, f"{a} {v}", value, opponents) for v in args.values)
+                se = math.hypot(low_se, high_se)
+                line += f"   {a} {low:+.3f} {high:+.3f} {high - low:+.3f} ± {1.96 * se:.3f} (p = {p_value((high - low) / se):.4f})"
+            print(line)
+
+
 def outcome(row):
     return float(row["xg_for"]) - float(row["xg_against"]) + float(row["goals"]) - float(row["xg"])
 
@@ -496,6 +810,142 @@ def report(_args):
               + " ".join(f"{mean(lambda r: float(r[c])):8.2f}" for c in columns))
 
 
+# Man City's best natural player for each Warrington slot (home.player index), Haaland and Álvarez left out
+# because they are tested as the AF. Slots: the user's 2026-12-16 line-up; [3] is Duerden in these fixtures.
+CITY = {
+    0: (55057659, "Ederson"),         # GK, Mee
+    8: (24060473, "Gvardiol"),        # DL, Coulton
+    1: (55070299, "Dias"),            # DC, Okedina
+    3: (98031331, "Akanji"),          # DC, Duerden
+    4: (2000098727, "Rico Lewis"),    # DR, Muwana
+    2: (67217524, "Rodri"),           # DM, Tinubu
+    7: (24016925, "Kovačić"),         # DM, Trueman
+    5: (28108494, "Foden"),           # AML, Dawes
+    10: (55041632, "Bernardo Silva"),  # AMR, Ashia
+    6: (18106083, "Doku"),            # PF, Luamba
+}
+SLOT_POSITION = {0: "pos_gk", 8: "pos_dl", 1: "pos_dc", 3: "pos_dc", 4: "pos_dr", 2: "pos_dm", 7: "pos_dm", 5: "pos_aml", 10: "pos_amr", 6: "pos_st"}
+MATES = {BASELINE: "Pearce", 29179241: "Haaland", 85139014: "Mbappé", 13158205: "Osimhen", 48043873: "Kolo Muani",
+         719601: "Lewandowski", 93070286: "Isak", 29123128: "Calvert-Lewin", 28100266: "Rashford", 43010773: "Immobile",
+         29125191: "Solanke", 2000207486: "Andrés González"}
+
+
+def striker_file(uid):
+    """The player file each striker was played from before, so the values are the same."""
+    for group, folder in ((FAIR, RESULTS / "fair"), ({**FAST, **AERIAL}, RESULTS / "ranking-check"), ({**STRIKERS, **FRESH}, RESULTS)):
+        if uid in group:
+            return folder / "players" / f"{uid}.json"
+    raise KeyError(uid)
+
+
+def earlier_gain(uid, opponents):
+    """The striker's gain over Pearce with Warrington team-mates, from the table he was first played in."""
+    before = [{**r, "morale": "run"} for r in rows_of(RESULTS / "batches.csv")]
+    base = cell(before, "morale", BASELINE, "run", outcome, opponents)[0]
+    # the same order as striker_file: Mbappé and Lewandowski were played twice, the later time at morale 18
+    for group, rows, version in ((FAIR, rows_of(RESULTS / "fair" / "fair.csv"), "18"),
+                                 ({**FAST, **AERIAL}, rows_of(RESULTS / "ranking-check" / "ranking.csv"), "18"),
+                                 (FRESH, rows_of(RESULTS / "fresh.csv"), "18"), (STRIKERS, before, "run")):
+        if uid in group:
+            return cell(rows, "morale", uid, version, outcome, opponents)[0] - base
+    raise KeyError(uid)
+
+
+def teammates(args):
+    """Each MATES striker as the AF with CITY team-mates, against Arsenal only (replace-away needs the current fixture)."""
+    folder = RESULTS / "teammates"
+    (folder / "players").mkdir(parents=True, exist_ok=True)
+    fm24ctl = rw.find_fm24ctl()
+    base = folder / "Arsenal-city.json"
+    if not base.is_file():
+        fixture = load(rw.RESULTS / "Arsenal" / "fixture.json")
+        fields = {x["name"]: x for x in fixture["fields"] if "name" in x}
+        current = rw.RESULTS / "Arsenal" / "fixture.json"
+        for index, (uid, name) in CITY.items():
+            source = folder / "players" / f"{uid}.json"
+            if not source.is_file():
+                rw.fm24ctl_run(fm24ctl, "get-player", uid, source)
+            player = load(source)
+            own = {x["name"]: x for x in player["fields"] if "name" in x}
+            rating = own["ratings"]["u8map"][SLOT_POSITION[index]]
+            assert rating >= 15, f"{name} is rated {rating} at {SLOT_POSITION[index]}"
+            for n in (*LEVELS, "morale"):  # as fit and as happy as the man he replaces
+                key = next(k for k in own[n] if k != "name")
+                own[n][key] = fields[f"home.player[{index}].{n}"][key]
+            levelled = folder / "levelled.json"
+            save(player, levelled)
+            step = folder / f"step-{index}.json"
+            rw.fm24ctl_run(fm24ctl, "inject-player", current, f"home.player[{index}]", levelled, step, "--allow-duplicate")
+            if current.parent == folder:
+                current.unlink()
+            current = step
+            print(f"slot {index}: {name} (rated {rating} at {SLOT_POSITION[index][4:].upper()})", flush=True)
+        levelled.unlink()
+        current.replace(base)
+    if args.batches:
+        replay_baseline()
+    table = folder / "teammates.csv"
+    done = {(int(r["uid"]), int(r["batch"])) for r in rows_of(table)}
+    levels = {x["name"]: x["u16"] for x in load(base)["fields"] if x.get("name") in {f"home.player[{SLOT}].{n}" for n in LEVELS}}
+    variant = folder / "variant.json"
+    for batch, uid in itertools.product(range(args.batches), MATES):
+        if (uid, batch) in done:
+            continue
+        if uid == BASELINE:
+            variant.write_bytes(base.read_bytes())
+        else:
+            player = load(striker_file(uid))
+            for x in player["fields"]:
+                if x.get("name") in LEVELS:
+                    x["u16"] = levels[f"home.player[{SLOT}].{x['name']}"]
+            levelled = folder / "levelled.json"
+            save(player, levelled)
+            rw.fm24ctl_run(fm24ctl, "inject-player", base, f"home.player[{SLOT}]", levelled, variant, "--allow-duplicate")
+            levelled.unlink()
+        fixture = load(variant)
+        next(x for x in fixture["fields"] if x.get("name") == f"home.player[{SLOT}].morale")["u8"] = 18
+        save(fixture, variant)
+        first = 2001 + batch * BATCH
+        row = rw.play(fm24ctl, variant, f"{first}-{first + BATCH - 1}", BATCH, uid, "--keep-build", stats=STATS)
+        append(table, {"opponent": "Arsenal", "uid": uid, "morale": "18", "batch": batch, **row})
+        print(f"batch {batch} Arsenal {MATES[uid]} with City: {row['goals']} goals, {row['xg']} xG, outcome {outcome(row):+.3f}", flush=True)
+    variant.unlink(missing_ok=True)
+    rows = rows_of(table)
+    if not rows:
+        return
+    weights, bend = player_score.ROLES["AF"], player_score.BENDS["AF"]
+    pearce_v4 = player_score.score(rw.ratings_of(load(base), SLOT), weights, bend)[0]
+    base_gain, base_se = cell(rows, "morale", BASELINE, "18", outcome, ("Arsenal",))
+    print(f"\n{len({r['batch'] for r in rows})} rounds against Arsenal; gain over Pearce per match ±95%: with City team-mates, "
+          "with Warrington's (earlier, Arsenal only), and v4's prediction")
+    city, warrington, v4 = {}, {}, {}
+    for uid, name in MATES.items():
+        if uid == BASELINE:
+            continue
+        mean, se = cell(rows, "morale", uid, "18", outcome, ("Arsenal",))
+        city[uid] = mean - base_gain
+        warrington[uid] = earlier_gain(uid, ("Arsenal",))
+        ratings = next(x["u8map"] for x in load(striker_file(uid))["fields"] if x.get("name") == "ratings")
+        v4[uid] = player_score.score(ratings, weights, bend)[0] - pearce_v4
+        print(f"  {name:<16} {city[uid]:+.3f} ± {1.96 * math.hypot(se, base_se):.3f}   {warrington[uid]:+.3f}   {v4[uid]:+.3f}")
+    print(f"  Pearce's own outcome per match: {base_gain:+.3f} with City team-mates")
+
+    def ranks(x):
+        order = sorted(x, key=x.get)
+        return [order.index(u) for u in x]
+
+    def agree(a, b, gap):
+        pairs = [(u, w) for u, w in itertools.combinations(a, 2) if abs(a[u] - a[w]) > gap]
+        return sum((a[u] - a[w]) * (b[u] - b[w]) > 0 for u, w in pairs), len(pairs)
+
+    print("order: rank correlation, pairs > 0.10 apart (with City) in the same order")
+    for label, other in (("v4", v4), ("Warrington team-mates", warrington)):
+        ok, n = agree(city, other, 0.10)
+        print(f"  City vs {label:<22} rho {statistics.correlation(ranks(city), ranks({u: other[u] for u in city})):.3f}, {ok} of {n}")
+    line = statistics.linear_regression([warrington[u] for u in city], [city[u] for u in city])
+    print(f"  scale: City gain = {line.intercept:+.3f} + {line.slope:.2f} x Warrington gain")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="mode", required=True)
@@ -507,8 +957,21 @@ def main():
     sub.add_parser("penalties").add_argument("--batches", type=int, default=20, help="per player and opponent, 100 matches each")
     sub.add_parser("fresh").add_argument("--batches", type=int, default=10, help="per player and opponent, 100 matches each")
     sub.add_parser("ranking").add_argument("--batches", type=int, default=20, help="per player and opponent, 100 matches each")
+    sub.add_parser("transplant").add_argument("--batches", type=int, default=20, help="per donor and opponent, 100 matches each")
+    sub.add_parser("groups").add_argument("--batches", type=int, default=20, help="per version and opponent, 100 matches each")
+    sub.add_parser("split").add_argument("--batches", type=int, default=20, help="per version and opponent, 100 matches each")
+    sub.add_parser("bigmatch").add_argument("--batches", type=int, default=20, help="per version and opponent, 100 matches each")
+    sub.add_parser("fullcopy").add_argument("--batches", type=int, default=20, help="per version and opponent, 100 matches each")
+    sub.add_parser("fair").add_argument("--batches", type=int, default=12, help="per player and opponent, 100 matches each")
+    sub.add_parser("teammates").add_argument("--batches", type=int, default=36, help="per player, 100 matches each, against Arsenal")
+    e = sub.add_parser("extremes")
+    e.add_argument("--batches", type=int, default=20, help="per version and opponent, 100 matches each")
+    e.add_argument("--attributes", nargs="+", required=True, help="ratings keys, or pressure")
+    e.add_argument("--donor", choices=("Mbappé", "Osimhen", "Haaland"), help="start from Pearce with this striker's 34 attributes")
+    e.add_argument("--table", required=True, help="results/af_strikers/<table>.csv")
+    e.add_argument("--values", type=int, nargs=2, default=(5, 20), metavar=("LOW", "HIGH"), help="shown values (position ratings: 1-20 as stored)")
     args = parser.parse_args()
-    {"run": run, "check": check, "report": report, "finishing": finishing, "swap": swap, "penalties": penalties, "fresh": fresh, "ranking": ranking}[args.mode](args)
+    {"run": run, "check": check, "report": report, "finishing": finishing, "swap": swap, "penalties": penalties, "fresh": fresh, "ranking": ranking, "transplant": transplant, "groups": groups, "split": lambda args: groups(args, SPLITS, "split"), "bigmatch": bigmatch, "extremes": extremes, "fair": fair, "teammates": teammates, "fullcopy": lambda args: groups(args, FULL, "fullcopy")}[args.mode](args)
 
 
 if __name__ == "__main__":
