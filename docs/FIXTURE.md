@@ -762,6 +762,17 @@ exactly as the baseline did, and the unmodified file over seeds 1001-3000 made
 | Name                     | Type  | Meaning                        | Database (team record) |
 |--------------------------|-------|--------------------------------|------------------------|
 | `<side>.team.reputation` | `u16` | the team's reputation, 0-10000 | `+0xA8`                |
+| `<side>.team.league_position` | `u32` | `4294967196` (−100) in every fixture; see below | none |
+
+`league_position` is what `MATCH_TEAM__match_bigness` (`0x141B6E2B0`) calls the
+league-position term: when it is 0 or more (as a signed number), a league match
+rates `max(5, importance / 3)` bigger, whatever the value. The game never sets it.
+The team's constructor (`0x141B6C960`) sets byte `+0xAD` to −100, and the team
+filler (`0x145189D60`) copies that byte here, so the game's own matches have
+−100 too and the term never applies. Edited, it changes the match: with both
+sides set to 1, Chesterfield v Warrington went from 30-50-120 to 37-37-126 over
+seeds 1-200 (2026-12-16). Bigness decides how much Important Matches counts
+against Consistency (knowledge base, "FM24 Hidden Attributes in Matches").
 
 ## Where these are in a `--full` export
 
@@ -1174,8 +1185,29 @@ the side you manage, `run` resets it to `0x21306` (135942) before kick-off:
 the value the game uses at kick-off when you choose no Match Plan. Your
 assistant then makes substitutions, as when you let the game simulate a
 match. AI-managed sides are left as they are. Use `run --human-control` to
-play the file's own value instead; a side that the flags say is under human
-control makes no changes during the match, not even for injuries.
+play the file's own value instead.
+
+What the bits do during a match (static, `MATCH_MANAGER__reassess`
+`0x141ADD430` and its selection routine `0x141B0EDB0`, checked by counting
+calls in the game, 2026-12-16):
+
+| Flags                        | In-match changes                                                                                     |
+|------------------------------|------------------------------------------------------------------------------------------------------|
+| `0x1` set (human in control) | none: the side only keeps its tactic slots                                                            |
+| `0x2` or `0x4`, `0x100` set  | substitutions (the assistant's); no change to the team instructions (`0x21306`, `run`'s default)      |
+| `0x2` or `0x4`, `0x100` clear (a Match Plan chosen) | a substitution only when the side is down to 10 players, with `0x200` set; none otherwise |
+| none of `0x47` (AI-managed)  | substitutions and team-instruction changes (`MATCH_MANAGER_AdjustTeamInstructions` `0x141AE3380`)     |
+
+The Warrington fixtures carry `0x21206` (`135686`): the first row's bit is
+clear, a Match Plan is chosen. So `run` (which sets `0x100`) substitutes and
+`--human-control` almost never does; both leave the instructions alone.
+Over Warrington v Arsenal, seeds 1-100: 4.8 Warrington substitutes a match
+with `run`, 0.2 with `--human-control`; the Advanced Forward played 76.0 and
+87.7 minutes, and scored 0.30 and 0.42 goals a match (xG 0.27 and 0.36). The
+results hardly moved (4-9-87 and 4-8-88). In 20 matches of each, the game
+called `AdjustTeamInstructions` 0 times for Warrington and about 19 times a
+match for Arsenal, and the selection routine about 18 times a match for each
+side, in both modes.
 
 # Match focus
 

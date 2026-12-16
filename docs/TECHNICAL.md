@@ -278,14 +278,15 @@ but does not cancel DLL work; later jobs still wait for it.
 	  the statistics files with the same-named files beside `expected.csv`,
 	  field by field (quote-aware), skipping the `ms` column; the first
 	  difference fails the command
-	- both teams' in-match changes (substitutions etc.) are made by the game's
-	  AI, as when the game simulates a match nobody watches. Before kick-off
-	  the harness resets the human manager's control flags to "no match plan,
-	  not in control", so the Match Plan of whoever built the input doesn't
-	  carry over. AI-managed teams are left as they are
-	- `--human-control`: keep the input's flags instead. A team built with a
-	  human in control then makes no tactical changes (nobody is there to make
-	  them) and may not even replace injured players
+	- before kick-off the harness resets the human manager's control flags to
+	  "no match plan, not in control" (`0x21306`), so the Match Plan of
+	  whoever built the input doesn't carry over. The assistant then makes
+	  substitutions but doesn't change the team instructions (that is only
+	  done for AI-managed sides). AI-managed teams are left as they are
+	- `--human-control`: keep the input's flags instead. A side with a Match
+	  Plan then substitutes only when down to 10 players; one under human
+	  control makes no changes (FIXTURE.md, "Substitutions and the manager's
+	  flags")
 4. `fm24ctl get-next-fixture <out.json|out.bin> [--seed N] [--full]` builds
    the human manager's next fixture (~0.2 s). The seed defaults to a clock
    value, like the game. The same seed gives a byte-identical file, because
@@ -452,6 +453,16 @@ values the game derives from them (ability, role ratings) don't affect results.
   fixture, in the same game state; once the match is played in the game,
   use `--keep-build`.
 - One input = one fixture with fixed line-ups and tactics.
+- Throughput is the match engine's (measured 2026-12-16, Ryzen 5 2600,
+  6 cores/12 threads, Warrington v Arsenal): one match plays in about 3.7 s
+  on one worker and loads in about 1 ms. 100 matches with `--keep-build`
+  took 58.6 s with the default 11 workers, of which 56.6 s is the matches'
+  own time divided by 11; start-up, encoding and writing are the other 2 s
+  (3%). 6 workers took 80.8 s, so the 5 extra hyperthreads add about 38%.
+  Rebuilding per seed costs about 9% more (builds run one at a time, inside
+  the workers). A worker's samples are flat: `GAME_MATCH__Run` 99.9%, no
+  function above 3% on its own, no I/O. Playing many variants in one call
+  would save at most the 2 s, so it isn't worth it.
 - A game-produced .bin and its JSON export differ in one header byte (offset
   21, a flag the deserialiser sets). Match results are identical.
 - `get-next-fixture` (and every per-seed rebuild) sets one byte (`+0x46`) of the real

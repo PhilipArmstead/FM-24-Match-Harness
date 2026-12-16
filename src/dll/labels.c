@@ -230,6 +230,7 @@ static const MemberName memberNames[] = {
 	{"fn_1a7fdc0+0x67", "personality.ambition", FLAGS_NONE},        // PERSON+0x79
 	{"fn_1a7fdc0+0x68", "personality.adaptability", FLAGS_NONE},    // PERSON+0x78
 	{"MATCH_TEAM_BASE+0x112", "reputation", FLAGS_NONE},            // TEAM+0xA8
+	{"MATCH_TEAM_BASE+0x84", "league_position", FLAGS_NONE},        // always -100 from the game
 	// Staff (manager, backroom and team_extra entries), matched against FMRTE profiles.
 	{"MATCH_STAFF+0x98", "home_reputation", FLAGS_NONE},
 	{"MATCH_STAFF+0x9a", "current_reputation", FLAGS_NONE},

@@ -2,9 +2,9 @@
 
 Written 2026-12-16 for an agent working in parallel with the Advanced Forward experiments. It lists what got in the way of those experiments, in priority order, with what "done" looks like for each. Read [AGENTS.md](../AGENTS.md), [FIXTURE.md](FIXTURE.md) (especially "The rules" and "Changing teams") and [TECHNICAL.md](TECHNICAL.md) first.
 
-## Status (2026-12-16, branch `harness-improvements`, protocol 1.1.58)
+## Status (2026-12-16, branch `harness-improvements`, protocol 1.1.59)
 
-Built and unit-tested in `build-agent/` only; nothing installed into `bin/`, and nothing run against the game yet.
+Items 1–4 were committed with unit tests only and haven't yet been checked in the game. Items 5–7 were investigated in the game once it was free.
 
 | Item | State | Still to do with the game |
 |---|---|---|
@@ -12,7 +12,9 @@ Built and unit-tested in `build-agent/` only; nothing installed into `bin/`, and
 | 2 per-match rows | done: `run --per-match` | compare averages with `-players.csv` on a real run |
 | 3 determinism check | done: `run --verify <expected.csv>` (runner only) | replay a `--keep-build` result; change one value and see it fail |
 | 4 any fixture | done: `replace-home/-away --any-fixture` (`seedBuilder_transplant`) | the three "done when" checks below |
-| 5–7 | not started (need the game) | |
+| 5 league position | answered: the game never sets it (−100 in its own matches too), so harness bigness matches the game's; the field is now labelled `<side>.team.league_position` and editing it works (FIXTURE.md, "Teams") | |
+| 6 substitutions | answered, no code change: `run`'s default already gives the human side the assistant's substitutions without changing its instructions; `--human-control` with a Match Plan substitutes only when down to 10 (FIXTURE.md, "Substitutions and the manager's flags") | decide whether a new flag is wanted |
+| 7 throughput | measured: 97% of a 100-match batch is the engine on all 11 workers; nothing worth cutting (TECHNICAL.md, "Known limits") | |
 
 ## Ground rules
 

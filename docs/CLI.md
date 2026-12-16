@@ -132,9 +132,15 @@ as seeds, not an output path. Use a filename such as `2024.csv`, not `2024`.
 | `--keep-build`            | Off                                              | Skip per-seed rebuilding; patch only the seed into the input                                                         |
 | `--verify <expected.csv>` | Off                                              | After the run, compare its output with an earlier run's and fail on any difference                                   |
 
-By default, the AI handles in-match changes for both teams. With
-`--human-control`, a human-controlled side has nobody making decisions and
-may not substitute even an injured player. AI-managed teams are unaffected.
+By default, a human-managed side is handed to the assistant: it substitutes
+as the AI does, but it doesn't change the team's instructions during the
+match. With `--human-control` it keeps the input's flags: a side with a Match
+Plan then substitutes only when it is down to 10 players, and a side under
+human control makes no changes at all. AI-managed teams are unaffected either
+way. In the Warrington v Arsenal fixture (seeds 1-100), the default brought on
+4.8 Warrington substitutes a match and the Advanced Forward played 76 minutes;
+`--human-control` brought on 0.2, and he played 88. See
+[FIXTURE.md](FIXTURE.md#substitutions-and-the-managers-flags).
 Thread count does not change results; CSV rows remain in seed-list order.
 
 ```powershell
