@@ -220,7 +220,10 @@ also changes how matches play out, not only the statistics' names. Not copied:
   `.leadership_value` and the `role_rating` list): they stay the old
   player's. The engine doesn't use them to play the match;
 - `.caps` (no database field is known) and `.squad_number` (it belongs to
-  the club's contract).
+  the club's contract);
+- `.tactical_familiarity`: the new player has the old one's familiarity with
+  the slot's position, role and duty and with the tactic's settings (checked
+  in the Advanced Forward fixtures, 2026-12-16).
 
 To copy a player's values from a file instead of the running game, save them
 with `fm24ctl get-player 2000040347 torre-values.json` and pass that file in
@@ -1563,9 +1566,22 @@ player, so neither copy changes the file's structure. When the next fixture
 is the very fixture a file was made from, copying a side into it should
 change nothing: `replace-away a.json X b.json`, then `replace-away b.json X
 c.json --any-fixture`, should give `c.json` the same values as `b.json`.
-**Not yet checked in the game** (2026-12-16): that check, a replay with
-`--keep-build`, and how closely results match a real build of the same
-pairing (whether the values above matter) are still to do.
+Checked in the game (2026-12-16):
+
+- Liverpool copied into the very build it came from gave a byte-identical
+  file.
+- A copied side replays identically with `--keep-build`.
+- Arsenal, rebuilt on day 350 and copied into a Warrington v Arsenal fixture
+  exported on day 325, had the same eleven players but far lower condition
+  (62-85% against 93-100%) and different morale. Over seeds 3001-3500 it
+  played much worse (goal difference −1.60 against −2.71). With each copied
+  player's condition, sharpness, fatigue and morale set back to the old
+  file's, it matched the original: goal difference −2.710 ± 0.15 for both,
+  Arsenal xG 2.801 against 2.799, Warrington xG 0.846 against 0.782, while
+  only 29 of the 500 seeds gave the same score. So the values derived from
+  the other opponent don't matter much, but the copied side brings its
+  players' state on the day of the build: set those values yourself if the
+  side should be as it was.
 
 # Editing with a script
 

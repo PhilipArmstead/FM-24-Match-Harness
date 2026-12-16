@@ -27,6 +27,10 @@ The IDA Pro MCP server is probably running--ask me if it's not--and can
 headlessly open
 "C:\Program Files (x86)\Steam\steamapps\common\Football Manager 2024\fm.exe.i64"
 
+You are encouraged to contribute IDA Pro's database for the fm.exe process by
+updating the names/types of struct members, naming functions, typing variables
+etc.
+
 Cheat Engine is the live side: it's attached to the running game--and if it
 isn't then you can ask me to start and attach it--and through its MCP server,
 the game's memory can be read and run small scripts to scan, log or patch it can

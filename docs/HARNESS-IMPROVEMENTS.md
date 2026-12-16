@@ -4,21 +4,21 @@ Written 2026-12-16 for an agent working in parallel with the Advanced Forward ex
 
 ## Status (2026-12-16, branch `harness-improvements`, protocol 1.1.59)
 
-Items 1–4 were committed with unit tests only and haven't yet been checked in the game. Items 5–7 were investigated in the game once it was free.
+Items 1–4 were checked in the game on 2026-12-16 after the branch was built, and Pearce's baseline still replays identically against all three opponents. Items 5–7 were investigated in the game once it was free.
 
 | Item | State | Still to do with the game |
 |---|---|---|
-| 1 slot labels | done: `"slot"` note on each player block's first field (`labels.c`) | export a fixture and look |
-| 2 per-match rows | done: `run --per-match` | compare averages with `-players.csv` on a real run |
-| 3 determinism check | done: `run --verify <expected.csv>` (runner only) | replay a `--keep-build` result; change one value and see it fail |
-| 4 any fixture | done: `replace-home/-away --any-fixture` (`seedBuilder_transplant`) | the three "done when" checks below |
+| 1 slot labels | done: `"slot"` note on each player block's first field (`labels.c`) checked: every player of both sides labelled, and stripping the notes re-encodes byte-identically |
+| 2 per-match rows | done: `run --per-match` checked: 50 matches, every average reproduced from the per-match rows |
+| 3 determinism check | done: `run --verify <expected.csv>` (runner only) checked: passes on a replay (5 files); fails on a hand-edited value and on a run without `--human-control` |
+| 4 any fixture | done: `replace-home/-away --any-fixture` (`seedBuilder_transplant`) checked: see FIXTURE.md, "Into any fixture"; the copied side brings its players' condition and morale from the day of the build |
 | 5 league position | answered: the game never sets it (−100 in its own matches too), so harness bigness matches the game's; the field is now labelled `<side>.team.league_position` and editing it works (FIXTURE.md, "Teams") | |
 | 6 substitutions | answered, no code change: `run`'s default already gives the human side the assistant's substitutions without changing its instructions; `--human-control` with a Match Plan substitutes only when down to 10 (FIXTURE.md, "Substitutions and the manager's flags") | decide whether a new flag is wanted |
 | 7 throughput | measured: 97% of a 100-match batch is the engine on all 11 workers; nothing worth cutting (TECHNICAL.md, "Known limits") | |
 
 ## Ground rules
 
-- **The game may be busy.** Long experiments run through `bin/fm24ctl.exe` for hours (the team-mates test runs until about 16:30 on 2026-12-16; check `results/af_strikers/teammates.log`). The harness runs one job at a time, so any game-connected command you run delays them, and anything that changes game state can spoil them. Until the user says the game is free, work offline: source, unit tests (`fm24_tests`), and fixtures already on disk.
+- **The game may be busy.** Long experiments run through `bin/fm24ctl.exe` for hours (check with the user what is running). The harness runs one job at a time, so any game-connected command you run delays them, and anything that changes game state can spoil them. Until the user says the game is free, work offline: source, unit tests (`fm24_tests`), and fixtures already on disk.
 - **Don't touch** `tools/experiments/af_strikers.py`, `tools/experiments/role_weights.py`, `tools/player_score.py` or anything under `results/`. They belong to the running work.
 - **Don't run `scripts/build.sh` while an experiment runs.** It builds into `build/` and installs into `bin/`, and both are in use:
   - the harness DLL (`build/fm24-harness-<protocol>.dll`) is loaded in `fm.exe`, so relinking it fails with the file in use;
