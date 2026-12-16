@@ -256,6 +256,11 @@ static size_t writeField(
 		configWriter_writeString(file, label->player);
 		fprintf(file, ", ");
 	}
+	if (label->slot[0]) {
+		fprintf(file, "\"slot\": ");
+		configWriter_writeString(file, label->slot);
+		fprintf(file, ", ");
+	}
 	writeFlags(file, label, value, record->length);
 	if (label->ratings) {
 		writeRatings(file, value);

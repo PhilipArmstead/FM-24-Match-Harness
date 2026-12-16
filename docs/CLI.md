@@ -81,8 +81,8 @@ Export again on match day to get your own line-up and tactic.
 
 ```text
 fm24ctl run <input.json|input.bin> [seeds] [output.csv]
-    [--threads N] [--profile <samples.txt>] [--detailed]
-    [--human-control] [--keep-build]
+    [--threads N] [--profile <samples.txt>] [--detailed] [--per-match]
+    [--human-control] [--keep-build] [--verify <expected.csv>]
 ```
 
 JSON is encoded automatically. The default output replaces the input's
@@ -127,8 +127,10 @@ as seeds, not an output path. Use a filename such as `2024.csv`, not `2024`.
 | `--threads N`             | Logical CPU count minus one, clamped to `1`-`16` | Set `1`-`16` workers; at most one worker per requested match                                                         |
 | `--profile <samples.txt>` | Off                                              | Sample worker 0's stack about every 1 ms into a text file, with phase/timing comments; not a profile of every worker |
 | `--detailed`              | Off                                              | Also write averaged player and team statistics                                                                       |
+| `--per-match`             | Off                                              | Also write the player and team statistics one row per match (implies `--detailed`)                                  |
 | `--human-control`         | Off                                              | Preserve the input's human-control and match-plan flags instead of handing human-managed teams to the AI             |
 | `--keep-build`            | Off                                              | Skip per-seed rebuilding; patch only the seed into the input                                                         |
+| `--verify <expected.csv>` | Off                                              | After the run, compare its output with an earlier run's and fail on any difference                                   |
 
 By default, the AI handles in-match changes for both teams. With
 `--human-control`, a human-controlled side has nobody making decisions and
@@ -144,6 +146,8 @@ Thread count does not change results; CSV rows remain in seed-list order.
 .\fm24ctl.exe run next-fixture.json 42,99,300-400 lots-of-results.csv --detailed
 .\fm24ctl.exe run next-fixture.bin 1-100 --keep-build --human-control
 .\fm24ctl.exe run next-fixture.json 42 --threads 1 --profile samples.txt
+.\fm24ctl.exe run next-fixture.json 1-100 batch.csv --per-match
+.\fm24ctl.exe run next-fixture.json 1-100 replay.csv --detailed --verify baseline.csv
 ```
 
 ### Results
@@ -171,6 +175,30 @@ and rows are grouped by unique ID even if squad order changes.
 Detailed reports are written only after all seeds succeed. A failed run may
 leave a partial main CSV; output-write failures return an error.
 
+`--per-match` adds `results-players-per-match.csv` and
+`results-teams-per-match.csv`: one row per match and player (every player in
+that match's squad, whether or not they played) and per match and side, with
+`seed` as the first column and then the same columns as the averaged files,
+for that match alone (`matches` is 1). Rows follow the seed list, as in the
+main CSV, and are written as each match finishes. Values are exact rather
+than rounded to three decimals (an xG of 0.1 is written `0.10000038146972656`,
+the engine's float rounded to 2^-20), so averaging a column over the seeds
+gives the averaged file's value: add up the column for each player and
+divide by the run's match count (a player missing from a match's squad counts
+as 0 there).
+
+`--verify <expected.csv>` checks that a run reproduces an earlier one. After
+the run it compares the output with `expected.csv` line by line, and with
+`--detailed` also `-players.csv` and `-teams.csv`, and with `--per-match`
+also the two per-match files, each beside `expected.csv` with the same naming.
+Every column must be identical except `ms` (wall time). The first difference
+is printed, for example `verify: FAILED, ...replay.csv differs from
+...baseline.csv at line 7, away_goals: 2, expected 1`, and the command
+returns `1`; otherwise it prints `verify: identical to ...` and returns `0`.
+The run's own files are written as usual either way. Replay with the same
+seeds, input and flags as the expected run (for a `--keep-build` result, also
+`--keep-build`); the thread count doesn't matter.
+
 ## Convert JSON to binary: `encode`
 
 ```text
@@ -192,8 +220,8 @@ use `keep` or `--keep-build` to play their stored binary fixture.
 ## Replace a team: `replace-home`, `replace-away`
 
 ```text
-fm24ctl replace-home <input.json> <team ID or club name> <output.json> [--full]
-fm24ctl replace-away <input.json> <team ID or club name> <output.json> [--full]
+fm24ctl replace-home <input.json> <team ID or club name> <output.json> [--full] [--any-fixture]
+fm24ctl replace-away <input.json> <team ID or club name> <output.json> [--full] [--any-fixture]
 ```
 
 Have the game choose a new squad and tactic for one side, using the input's
@@ -205,15 +233,25 @@ Use the team's unique ID or the club's in-game short name (for example,
 an exact ID. The replaced side's edits are discarded; other edits are kept.
 Both team overrides remain in the JSON for subsequent replacements and runs.
 
-`--full`, placed last, adds the same research annotations as
-`get-next-fixture --full`; it defaults to off.
-See [Changing teams](FIXTURE.md#changing-teams) for details.
+`--full` adds the same research annotations as `get-next-fixture --full`;
+it defaults to off.
+
+`--any-fixture` puts the team into a fixture that isn't the game's next
+fixture, such as one exported earlier: the game builds its next fixture with
+the team on that side (with the input's seed), and the harness copies that
+side's block into the input. The input's venue, competition, date, officials,
+attendance and other side stay as they were. The result can only be played
+with `run --keep-build`. Both flags follow the output path, in either order.
+See [Changing teams](FIXTURE.md#changing-teams) and [Into any
+fixture](FIXTURE.md#into-any-fixture) for details.
 
 ```powershell
 .\fm24ctl.exe replace-away next-fixture.json "Luton Town" luton.json
 .\fm24ctl.exe replace-away next-fixture.json 677 luton.json --full
 .\fm24ctl.exe replace-home luton.json "Norwich City" norwich-v-luton.json
 .\fm24ctl.exe run norwich-v-luton.json 1-100
+.\fm24ctl.exe replace-away old-fixture.json "Liverpool" old-v-liverpool.json --any-fixture
+.\fm24ctl.exe run old-v-liverpool.json 1-100 --keep-build
 ```
 
 ## Export team IDs: `list-teams`

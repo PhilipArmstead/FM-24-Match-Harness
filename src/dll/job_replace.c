@@ -25,6 +25,13 @@ static bool
 findTeams(const Job *job, uint8_t *current[2], uint8_t **team, char *error, size_t size);
 static bool reserialise(ByteBuffer *bytes, Serialised *out);
 static void writeConfig(const Job *job, SeedBuilder *builder, uint8_t *team, uint32_t seed);
+static void transplant(
+	const Job *job,
+	const ByteBuffer *input,
+	uint8_t *const current[2],
+	uint8_t *team,
+	uint32_t seed
+);
 
 void jobs_replaceTeam(const Job *job) {
 	ByteBuffer input = {0};
@@ -42,6 +49,15 @@ void jobs_replaceTeam(const Job *job) {
 	char error[512] = "";
 	uint8_t *current[2] = {0};
 	uint8_t *team = NULL;
+	if (job->anyFixture) {
+		if (findTeams(job, current, &team, error, sizeof error)) {
+			transplant(job, &input, current, team, seed);
+		} else {
+			job_writeResult("error: %s", error);
+		}
+		buffer_free(&input);
+		return;
+	}
 	SeedBuilder builder;
 	bool ok =
 		findTeams(job, current, &team, error, sizeof error) &&
@@ -136,4 +152,51 @@ static void writeConfig(const Job *job, SeedBuilder *builder, uint8_t *team, uin
 	}
 	trace_free(&serialised);
 	buffer_free(&merged);
+}
+
+// --any-fixture: the input with the side taken from a build of the next fixture with the team, for
+// an input that is not (or no longer) the next fixture. Only `run --keep-build` can play the
+// result.
+static void transplant(
+	const Job *job,
+	const ByteBuffer *input,
+	uint8_t *const current[2],
+	uint8_t *team,
+	uint32_t seed
+) {
+	unsigned side = job->command == JOB_REPLACE_AWAY;
+	const char *sideName = side ? "away" : "home";
+	Serialised serialised = {0};
+	NextFixture next;
+	char error[512] = "";
+	if (!seedBuilder_transplant(input, side, team, seed, &serialised, &next, error, sizeof error)) {
+		log_message("replace_%s --any-fixture: %s", sideName, error);
+		job_writeResult("error: %s; see harness.log", error);
+		return;
+	}
+	uint32_t teamIds[2] = {0};
+	teamIds[side] = database_teamUniqueId(team);
+	teamIds[1 - side] = current[1 - side] ? database_teamUniqueId(current[1 - side]) : 0;
+	char name[TEAM_NAME_LENGTH];
+	database_clubShortName(team, name, sizeof name);
+	char source[256];
+	(void)snprintf(
+		source,
+		sizeof source,
+		"%s side: %s, from a build of %s (%s), seed %u",
+		sideName,
+		name,
+		next.description,
+		next.when,
+		seed
+	);
+	log_message("replace_%s --any-fixture: %s", sideName, source);
+	if (!output_write(job->output, &serialised, source, teamIds, job->full)) {
+		job_writeResult("error: write failed; see harness.log");
+	} else {
+		job_writeResult(
+			"ok: %s (team %u) copied into the input; play it with run --keep-build", name, teamIds[side]
+		);
+	}
+	trace_free(&serialised);
 }

@@ -85,6 +85,15 @@ static bool copyRecords(
 	const uint32_t parts[2]
 );
 static bool mirrorSide(Serialised *built, unsigned from);
+static bool findTeamReference(const Side *side, uint32_t reference, size_t range[2]);
+static bool copyForeignRecords(
+	Serialised *to,
+	const Serialised *from,
+	size_t start,
+	size_t end,
+	Serialised *table,
+	uint32_t *map
+);
 static bool
 buildSerialised(const SeedBuilder *builder, uint32_t seed, Serialised *out, bool traced);
 static bool roundTrip(const ByteBuffer *bytes, Serialised *out);
@@ -372,6 +381,95 @@ static unsigned planBuild(const SeedBuilder *builder, SeedBuilder *build) {
 	return from;
 }
 
+bool seedBuilder_transplant(
+	const ByteBuffer *input,
+	unsigned side,
+	const uint8_t *team,
+	uint32_t seed,
+	Serialised *out,
+	NextFixture *next,
+	char *error,
+	size_t errorSize
+) {
+	const char *why = NULL;
+	if (!fixture_findNext(next, &why)) {
+		(void)snprintf(error, errorSize, "no next fixture to build the team in: %s", why);
+		return false;
+	}
+	SeedBuilder build = {.next = *next};
+	build.teams[side ? 1 : 0] = team;
+	Serialised built = {0};
+	bool ok = false;
+	if (!buildSerialised(&build, seed, &built, true)) {
+		(void)snprintf(error, errorSize, "building the next fixture with the team failed");
+	} else if (!roundTrip(input, out)) {
+		(void)snprintf(error, errorSize, "cannot load the input; it must come from the loaded save");
+	} else if (!seedBuilder_spliceSide(out, &built, side)) {
+		(void)snprintf(error, errorSize, "cannot find the team's parts in the input or the build");
+	} else {
+		ok = true;
+	}
+	trace_free(&built);
+	if (!ok) {
+		trace_free(out);
+	}
+	return ok;
+}
+
+bool seedBuilder_spliceSide(Serialised *target, const Serialised *source, unsigned side) {
+	uint32_t part = side ? SITE_PART_AWAY : SITE_PART_HOME;
+	uint32_t reference = side ? SITE_FIXTURE_AWAY_TEAM : SITE_FIXTURE_HOME_TEAM;
+	Side to = {.serialised = target};
+	Side from = {.serialised = source};
+	size_t targetPart[2] = {0};
+	size_t targetReference[2] = {0};
+	size_t sourcePart[2] = {0};
+	size_t sourceReference[2] = {0};
+	bool ok = parseChains(target, &to.chains) && parseChains(source, &from.chains) &&
+						findPart(&to, part, targetPart) && findPart(&from, part, sourcePart) &&
+						findTeamReference(&to, reference, targetReference) &&
+						findTeamReference(&from, reference, sourceReference) &&
+						targetReference[1] <= targetPart[0];
+	freeChains(&to.chains);
+	freeChains(&from.chains);
+	if (!ok) {
+		log_message("cannot find the %s team's block and fixture reference", side ? "away" : "home");
+		return false;
+	}
+	uint32_t *map = malloc((source->pathCount ? source->pathCount : 1) * sizeof *map);
+	ok = map != NULL;
+	for (size_t p = 0; ok && p < source->pathCount; ++p) {
+		map[p] = UINT32_MAX;
+	}
+	Serialised spliced = {0};
+	ok = ok && copyRecords(&spliced, target, 0, targetReference[0], NULL, NULL) &&
+			 copyForeignRecords(&spliced, source, sourceReference[0], sourceReference[1], target, map) &&
+			 copyRecords(&spliced, target, targetReference[1], targetPart[0], NULL, NULL) &&
+			 copyForeignRecords(&spliced, source, sourcePart[0], sourcePart[1], target, map) &&
+			 copyRecords(&spliced, target, targetPart[1], target->recordCount, NULL, NULL);
+	free(map);
+	if (!ok) {
+		log_message("cannot copy the %s team into the input", side ? "away" : "home");
+		trace_free(&spliced);
+		return false;
+	}
+	log_message(
+		"%s team: %zu fields and a %zu-field fixture reference replace %zu and %zu",
+		side ? "away" : "home",
+		sourcePart[1] - sourcePart[0],
+		sourceReference[1] - sourceReference[0],
+		targetPart[1] - targetPart[0],
+		targetReference[1] - targetReference[0]
+	);
+	buffer_free(&target->bytes);
+	free(target->records);
+	target->bytes = spliced.bytes;
+	target->records = spliced.records;
+	target->recordCount = spliced.recordCount;
+	target->recordCapacity = spliced.recordCapacity;
+	return true;
+}
+
 // The records [range[0], range[1]) written for `part` (a SITE_PART_*), which must be contiguous.
 static bool findPart(const Side *side, uint32_t part, size_t range[2]) {
 	size_t count = side->serialised->recordCount;
@@ -425,6 +523,61 @@ static bool copyRecords(
 			record.path = paths[record.path];
 			record.caller = record.caller == parts[0] ? parts[1] : record.caller;
 		}
+		record.offset = (uint32_t)to->bytes.length;
+		if (!buffer_append(&to->bytes, bytes, record.length) || !trace_appendRecord(to, record)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// The fixture part's records [range[0], range[1]) written by the call returning at `reference` (a
+// SITE_FIXTURE_*_TEAM), which must be contiguous.
+static bool findTeamReference(const Side *side, uint32_t reference, size_t range[2]) {
+	size_t count = side->serialised->recordCount;
+	size_t start = 0;
+	while (start < count && !(chainKey(side, start, 0) == SITE_PART_FIXTURE &&
+														chainKey(side, start, 1) == reference)) {
+		++start;
+	}
+	size_t end = start;
+	while (end < count && chainKey(side, end, 0) == SITE_PART_FIXTURE &&
+				 chainKey(side, end, 1) == reference) {
+		++end;
+	}
+	for (size_t i = end; i < count; ++i) {
+		if (chainKey(side, i, 0) == SITE_PART_FIXTURE && chainKey(side, i, 1) == reference) {
+			return false;
+		}
+	}
+	range[0] = start;
+	range[1] = end;
+	return start < end;
+}
+
+// Appends `from`'s records [start, end) to `to`, their call chains looked up (and added if new) in
+// `table`'s path table; `map` caches each `from` path's index there (UINT32_MAX until looked up).
+static bool copyForeignRecords(
+	Serialised *to,
+	const Serialised *from,
+	size_t start,
+	size_t end,
+	Serialised *table,
+	uint32_t *map
+) {
+	for (size_t i = start; i < end; ++i) {
+		TraceRecord record = from->records[i];
+		if (record.path >= from->pathCount) {
+			return false;
+		}
+		if (map[record.path] == UINT32_MAX) {
+			map[record.path] = trace_findPath(table, from->paths[record.path]);
+		}
+		if (map[record.path] == UINT32_MAX) {
+			return false;
+		}
+		const uint8_t *bytes = from->bytes.data + record.offset;
+		record.path = map[record.path];
 		record.offset = (uint32_t)to->bytes.length;
 		if (!buffer_append(&to->bytes, bytes, record.length) || !trace_appendRecord(to, record)) {
 			return false;

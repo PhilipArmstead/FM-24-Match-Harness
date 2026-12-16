@@ -6,9 +6,12 @@
 // the game's own match stats screens show; offsets and names are in match_stats.c.
 #pragma once
 
+#include "database.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <wchar.h>
 
 
@@ -49,3 +52,19 @@ void matchStats_free(MatchStatsTotals *totals);
 // Writes the averages per match next to the run's CSV: "<run output without .csv>-players.csv" and
 // "-teams.csv". Returns false if a file cannot be written.
 bool matchStats_write(const MatchStatsTotals *totals, const wchar_t *runOutput);
+
+// run --per-match: one row per match and player, and per match and team, in
+// "<run output without .csv>-players-per-match.csv" and "-teams-per-match.csv". The columns are
+// the averages' with the seed first; values are exact, so averaging them gives the averages' files.
+typedef struct MatchStatsRows {
+	FILE *players;
+	FILE *teams;
+	PeopleIndex people;
+} MatchStatsRows;
+
+// Opens both files and writes their headers; false (nothing left open) if it cannot.
+bool matchStats_openRows(MatchStatsRows *rows, const wchar_t *runOutput);
+// Writes one match's rows: `match` holds that match alone (matchStats_add on empty totals).
+bool matchStats_writeRows(MatchStatsRows *rows, const MatchStatsTotals *match, uint32_t seed);
+// Closes the files; false if anything could not be written.
+bool matchStats_closeRows(MatchStatsRows *rows);

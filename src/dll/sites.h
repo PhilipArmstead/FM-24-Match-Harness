@@ -27,6 +27,13 @@ enum MatchPart {
 	SITE_PART_EXTRA_1872 = 0x1AC781A,
 };
 
+// Return addresses inside GAME_MATCH__serialize_part_2352_16 (the fixture part) of the calls that
+// write the fixture's home (FIXTURE+0x08) and away (+0x10) team references.
+enum FixtureTeam {
+	SITE_FIXTURE_HOME_TEAM = 0x19BEDBF,
+	SITE_FIXTURE_AWAY_TEAM = 0x19BEDDA,
+};
+
 // Return addresses inside MATCH_TEAM__serialize.
 enum TeamPart {
 	SITE_TEAM_BASE = 0x1B6F27C,

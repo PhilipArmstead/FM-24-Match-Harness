@@ -31,7 +31,7 @@ README's [viewer notes](../README.md#view-a-fixture) for the limits.
 - **Edit the number, not the annotation.** Only the value keys (`u8`, `u16`,
   `u32`, `u64`, `str`, `hex`, `u8map`) are read back. Everything else is a
   note for you and is ignored when the file is played: `name`, `player`,
-  `flags`, `role` (and `member`, `site`, `p` in a `--full` export). Changing a
+  `slot`, `flags`, `role` (and `member`, `site`, `p` in a `--full` export). Changing a
   `flags` list does nothing. Change the number next to it.
 - **Stay in range.** A `u8` is 0-255, `u16` 0-65535, `u32` 0-4294967295,
   `u64` 0-18446744073709551615. The encoder refuses anything else, and
@@ -90,6 +90,7 @@ And some notes:
 |----------|------------------------------------------------------------------------------------------------|
 | `name`   | where you are: set on the first field of each block, and on every field whose meaning is known |
 | `player` | the player's name, on the first field of each player block                                     |
+| `slot`   | the formation slot the player starts in, or `sub`, on the same field (see [Who is who](#who-is-who)) |
 | `flags`  | the names of the bits set in a bit-set value (tactics)                                         |
 | `role`   | `"seed"` on the seed field                                                                     |
 
@@ -151,17 +152,35 @@ seed. With no seeds given, `run` plays this one.
 Each player block starts with a field carrying the player's name:
 
 ```json
-{"name": "home.player[0]", "player": "Emiliano Martínez", "u8": 255}
+{"name": "home.player[0]", "player": "Emiliano Martínez", "slot": "GK, goalkeeper, defend", "u8": 255}
 ```
 
 Further in are `home.player[0].person_uid` (the player's unique ID in the
 game's database) and `home.player[0].ratings`.
 
-For the side you manage, the first 11 players are the starting line-up, in the
-order of the tactic's formation slots: `player[0]` plays `slot[0]`, and so on
-(see [Formation](#formation-positions-roles-and-duties)). The rest are the
-substitutes. This held in the dumps checked so far. The AI side's players are in
-another order.
+On both sides the first 11 players are the starting line-up, in the order of
+the side's tactic's formation slots: `player[0]` plays `plan[0].slot[0]`, and
+so on (see [Formation](#formation-positions-roles-and-duties)). The rest are
+the substitutes. The game sets this at kick-off (`MatchPlayer_PreMatchSetup`
+gives squad member *i* slot *i* for *i* < 11, and no slot to the rest; read
+in IDA, and it fits the players' positions in the fixtures checked). An
+AI side's slots are simply in another order than yours (for example DL at
+`slot[8]`), so its players look out of order.
+
+The `slot` note on a player block's first field spells this out: the slot's
+position, role and duty, or `sub` for the bench:
+
+```json
+{"name": "home.player[8]", "player": "Lewis Coulton", "slot": "DL, full_back, attack", "u8": 255},
+{"name": "home.player[1]", "player": "Jubril Okedina", "slot": "DC right, ball_playing_defender, defend", "u8": 255},
+{"name": "home.player[11]", "player": "Michael Roxburgh", "slot": "sub", "u8": 255},
+```
+
+The position is one of the position bits below, plus `left`/`right` for one
+of a pair; the role and duty are those of `.slot[i].role`. Like `player`, it's
+written from the file's own tactic when the file is exported (or rebuilt by
+`replace-home`/`-away`) and isn't read back. A file exported before the note
+existed has none; export it again, or read `.slot[i]` yourself.
 
 You can't swap players in or out, or move a player to another slot: players
 write different numbers of fields, so that changes the structure. Pick the
@@ -956,7 +975,8 @@ often".
 - `.slot[i].player_instructions[...]`: the player instructions (next
   section).
 
-For your side, `slot[i]` is played by `player[i]`.
+On either side, `slot[i]` is played by `player[i]` (the player block's `slot`
+note names it).
 
 **Position**: one position bit, plus a side bit when the formation has two of
 that position (two centre-backs, two strikers):
@@ -1451,7 +1471,8 @@ make them again from the next fixture.
 
 Limits:
 
-- The input must still be based on the human manager's next fixture, as for
+- Without `--any-fixture` (see [Into any fixture](#into-any-fixture)), the
+  input must still be based on the human manager's next fixture, as for
   `run`. Either side can be replaced, including the managed team. A
   replacement side uses the game's selected
   squad and tactic, not the old side's stored selections.
@@ -1465,6 +1486,54 @@ Limits:
 - While building, the harness briefly puts the new team into the game's own
   fixture and the human's records of the match, then restores them. Run it
   only while the game is idle, as for every other command.
+
+## Into any fixture
+
+`replace-home` and `replace-away` need the game's next fixture. With
+`--any-fixture` they work on any fixture from the loaded save, such as one
+exported weeks ago:
+
+```
+fm24ctl replace-away warrington-v-walsall.json "Liverpool" warrington-v-liverpool.json --any-fixture
+fm24ctl run warrington-v-liverpool.json 1-500 --keep-build
+```
+
+The game builds its current next fixture with the new team on that side,
+picking its squad and tactic as above, with the input's seed. The harness then
+copies that side's whole block, and the fixture's reference to that team
+(its IDs in the `fixture` part), into the input in place of the old team.
+Everything else is the input's: the other side with its line-up, tactic and
+edits, the venue, competition, date, weather, officials and attendance.
+Edits to the replaced side are dropped, as above. The output's header gets the
+team's `home_team`/`away_team` ID, and `source` says where the side came from.
+
+Play the result with `run --keep-build`. A plain `run` (per-seed rebuilds)
+refuses it, because the input isn't the game's next fixture.
+
+The copied side was built for another match, so some values stay those of
+that match:
+
+- In the copied block, values the game derives from the opponent are against
+  the next fixture's other team: a few unnamed manager fields that seem to
+  hold its reputation, the opposition instructions (`part_4240`), and a
+  "mark a specific player" index (an index into the other side's squad, see
+  [Player instructions](#player-instructions); 255 means nobody).
+- The other side keeps its values derived from its old opponent: the same
+  manager fields, its opposition instructions, and its marking indices.
+- The attendance and the away fans (`venue.attendance`, `venue.home_fans`,
+  `fixture_extra.*`) stay the input's; the game would work them out from the
+  new opponent too.
+- The copied players' pre-match random values (one per player) come from the
+  build's seed, not the input's own build.
+
+`part_4240` has one record per formation position (26), not per opposing
+player, so neither copy changes the file's structure. When the next fixture
+is the very fixture a file was made from, copying a side into it should
+change nothing: `replace-away a.json X b.json`, then `replace-away b.json X
+c.json --any-fixture`, should give `c.json` the same values as `b.json`.
+**Not yet checked in the game** (2026-12-16): that check, a replay with
+`--keep-build`, and how closely results match a real build of the same
+pairing (whether the values above matter) are still to do.
 
 # Editing with a script
 

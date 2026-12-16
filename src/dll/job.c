@@ -231,6 +231,8 @@ static bool parseFlag(Job *job, const char *key, const char *value) {
 		{"keep_build", &job->keepBuild},
 		{"human_control", &job->humanControl},
 		{"detailed", &job->detailed},
+		{"per_match", &job->perMatch},
+		{"any_fixture", &job->anyFixture},
 		{"per_seed_breakdown", &job->perSeedBreakdown},
 	};
 	for (size_t i = 0; i < sizeof flags / sizeof flags[0]; ++i) {

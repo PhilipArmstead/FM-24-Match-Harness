@@ -478,6 +478,27 @@ TEST(encodes_signed_fields) {
 	}
 }
 
+TEST(ignores_slot_notes_when_encoding) {
+	static const char plain[] = "{\"format\":\"fm24-match-config/1\",\"fields\":["
+															"{\"name\":\"home.player[0]\",\"player\":\"Keeper\",\"u8\":255},"
+															"{\"u16\":7}]}";
+	static const char noted[] = "{\"format\":\"fm24-match-config/1\",\"fields\":["
+															"{\"name\":\"home.player[0]\",\"player\":\"Keeper\","
+															"\"slot\":\"GK, goalkeeper, defend\",\"u8\":255},"
+															"{\"u16\":7}]}";
+	ByteBuffer a = {0};
+	ByteBuffer b = {0};
+	char error[256] = "";
+	ASSERT_BOOL_EQ(matchConfig_encode(plain, sizeof plain - 1, &a, NULL, error, sizeof error), true);
+	ASSERT_BOOL_EQ(matchConfig_encode(noted, sizeof noted - 1, &b, NULL, error, sizeof error), true);
+	ASSERT_BOOL_EQ(a.length == 3 && b.length == a.length, true);
+	if (a.length == b.length) {
+		ASSERT_INT_EQ(memcmp(a.data, b.data, a.length), 0);
+	}
+	buffer_free(&a);
+	buffer_free(&b);
+}
+
 TEST(validates_json_strings_and_skipped_values) {
 	static const char *const invalid[] = {
 		"\"\\u+041\"",
@@ -1342,6 +1363,7 @@ void registerFixtureDataTests(void) {
 	test_run("fixture data rejects invalid configs", test_rejects_invalid_configs);
 	test_run("fixture data encodes and visits config fields", test_encodes_and_visits_config_fields);
 	test_run("fixture data encodes s8/s16 fields and rejects bad ones", test_encodes_signed_fields);
+	test_run("fixture data ignores slot notes when encoding", test_ignores_slot_notes_when_encoding);
 	test_run(
 		"JSON validates decoded and skipped strings", test_validates_json_strings_and_skipped_values
 	);

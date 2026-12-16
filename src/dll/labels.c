@@ -331,7 +331,11 @@ enum {
 	DUTY_SUPPORT_BIT = 22,
 	DUTY_ATTACK_BIT = 23,
 	DUTY_AUTOMATIC_BIT = 34,
+	FORMATION_SLOTS = 11,
 };
+
+static const uint64_t dutyBits = 1ULL << DUTY_DEFEND_BIT | 1ULL << DUTY_SUPPORT_BIT |
+																 1ULL << DUTY_ATTACK_BIT | 1ULL << DUTY_AUTOMATIC_BIT;
 
 // Walk state: where in the match the current record is.
 typedef struct Walk {
@@ -347,6 +351,11 @@ typedef struct Walk {
 	unsigned planRole;       // role keying the current set of player instructions
 	int familiarityCategory; // setting category of the player's current familiarity entries
 	int familiarityEntry;    // entry within the current familiarity list
+	// Each side's (0 home, 1 away) active plan: its formation slots' position and role masks.
+	// MatchPlayer_PreMatchSetup starts player i in slot i, on either side.
+	uint32_t slotPosition[2][FORMATION_SLOTS];
+	uint64_t slotRole[2][FORMATION_SLOTS];
+	bool slotKnown[2][FORMATION_SLOTS];
 	size_t siteRunStart;
 	char block[LABEL_LENGTH];
 	char previousBlock[LABEL_LENGTH];
@@ -377,6 +386,10 @@ static const char *tacticPart(uint32_t address, int *slot);
 static bool insideTactic(uint32_t address);
 static unsigned lowestBit(uint64_t mask);
 static void labelPlanField(Walk *walk, size_t i, const TraceRecord *record);
+static void recordSlot(Walk *walk, const TraceRecord *record, bool role);
+static void positionText(uint32_t mask, char *out, size_t size);
+static const char *dutyName(uint64_t role);
+static void slotNote(const Walk *walk, char *out, size_t size);
 static void labelMemberField(const Walk *walk, FieldLabel *label);
 static void labelPersonField(const Walk *walk, FieldLabel *label, const TraceRecord *record);
 static void labelOfficialField(const Walk *walk, FieldLabel *label, const TraceRecord *record);
@@ -617,6 +630,7 @@ static void labelPlayerField(Walk *walk, size_t i, const TraceRecord *record) {
 		++walk->player;
 		walk->playerStart = i;
 		walk->playerNamed = false;
+		slotNote(walk, walk->labels[i].slot, sizeof walk->labels[i].slot);
 	}
 	appendIndexedBlock(walk, "player", walk->player);
 	FieldLabel *label = &walk->labels[i];
@@ -747,10 +761,12 @@ static void labelPlanField(Walk *walk, size_t i, const TraceRecord *record) {
 			(void)snprintf(
 				label->name, sizeof label->name, "%s.slot[%d].position", block, walk->tacticSlot
 			);
+			recordSlot(walk, record, false);
 			break;
 		case SITE_TACTIC_SLOT_ROLE:
 			label->flags = FLAGS_ROLE;
 			(void)snprintf(label->name, sizeof label->name, "%s.slot[%d].role", block, walk->tacticSlot);
+			recordSlot(walk, record, true);
 			break;
 		case SITE_TACTIC_INSTRUCTIONS_ROLE:
 			walk->planRole = record->length == 8
@@ -782,6 +798,79 @@ static void labelPlanField(Walk *walk, size_t i, const TraceRecord *record) {
 			break;
 		default: break;
 	}
+}
+
+// Keeps a formation slot's position or role mask of a manager's active plan, for slotNote().
+static void recordSlot(Walk *walk, const TraceRecord *record, bool role) {
+	char plan[LABEL_LENGTH];
+	(void)snprintf(plan, sizeof plan, "%s.manager.tactic.plan[0]", walk->side ? walk->side : "");
+	int slot = walk->tacticSlot;
+	if (!walk->side || strcmp(walk->block, plan) != 0 || slot < 0 || slot >= FORMATION_SLOTS ||
+			record->length != (role ? 8U : 4U)) {
+		return;
+	}
+	unsigned side = strcmp(walk->side, "away") == 0;
+	const uint8_t *value = walk->serialised->bytes.data + record->offset;
+	if (role) {
+		walk->slotRole[side][slot] = memory_loadU64(value);
+		walk->slotKnown[side][slot] = true;
+	} else {
+		walk->slotPosition[side][slot] = memory_loadU32(value);
+	}
+}
+
+// A position mask's names ("DC right"), space-separated.
+static void positionText(uint32_t mask, char *out, size_t size) {
+	size_t length = 0;
+	out[0] = 0;
+	for (unsigned bit = 0; bit < 32 && length < size; ++bit) {
+		const char *name = mask >> bit & 1 ? positionFlag(bit) : NULL;
+		int written = name ? snprintf(out + length, size - length, "%s%s", length ? " " : "", name) : 0;
+		length += written > 0 ? (size_t)written : 0;
+	}
+}
+
+static const char *dutyName(uint64_t role) {
+	static const struct {
+		unsigned bit;
+		const char *name;
+	} duties[] = {
+		{DUTY_DEFEND_BIT, "defend"},
+		{DUTY_SUPPORT_BIT, "support"},
+		{DUTY_ATTACK_BIT, "attack"},
+		{DUTY_AUTOMATIC_BIT, "automatic"},
+	};
+	for (size_t i = 0; i < sizeof duties / sizeof duties[0]; ++i) {
+		if (role >> duties[i].bit & 1) {
+			return duties[i].name;
+		}
+	}
+	return NULL;
+}
+
+// The current player's starting slot ("DC right, central_defender, defend"), "sub" for the bench,
+// or "" if the side's plan was not seen.
+static void slotNote(const Walk *walk, char *out, size_t size) {
+	out[0] = 0;
+	if (!walk->side || walk->player < 0) {
+		return;
+	}
+	if (walk->player >= FORMATION_SLOTS) {
+		(void)snprintf(out, size, "sub");
+		return;
+	}
+	unsigned side = strcmp(walk->side, "away") == 0;
+	int slot = walk->player;
+	if (!walk->slotKnown[side][slot]) {
+		return;
+	}
+	char position[32];
+	char role[32];
+	uint64_t mask = walk->slotRole[side][slot];
+	positionText(walk->slotPosition[side][slot], position, sizeof position);
+	roleText(lowestBit(mask & ~dutyBits), role, sizeof role);
+	const char *duty = dutyName(mask);
+	(void)snprintf(out, size, "%s, %s%s%s", position, role, duty ? ", " : "", duty ? duty : "");
 }
 
 // Names a field whose member holds a known database value. A player block already names its

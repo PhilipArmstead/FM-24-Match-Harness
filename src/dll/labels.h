@@ -15,7 +15,7 @@
 #include <stdint.h>
 
 
-enum { LABEL_LENGTH = 112, PLAYER_NAME_LENGTH = 128 };
+enum { LABEL_LENGTH = 112, PLAYER_NAME_LENGTH = 128, SLOT_NOTE_LENGTH = 64 };
 
 // What the bits of a bit-set field mean; see labels_flagName.
 typedef enum FlagKind {
@@ -31,11 +31,13 @@ typedef enum FlagKind {
 typedef struct FieldLabel {
 	char name[LABEL_LENGTH];         // "" except on the first field of a block and key fields
 	char player[PLAYER_NAME_LENGTH]; // the player's name, on the first field of a player block
-	bool ratings;                    // the 69-byte positions + attributes field
-	bool staffAttributes;            // the 52-byte staff attributes field, written one u8 each
-	const char *member;              // the struct member written (site_members.h), or NULL
-	FlagKind flags;                  // how to name the field's set bits, if it is a bit set
-	unsigned flagWord;               // which word of a multi-word bit set
+	// The formation slot the player starts in ("DL, full_back, attack"), or "sub", on the same field
+	char slot[SLOT_NOTE_LENGTH];
+	bool ratings;         // the 69-byte positions + attributes field
+	bool staffAttributes; // the 52-byte staff attributes field, written one u8 each
+	const char *member;   // the struct member written (site_members.h), or NULL
+	FlagKind flags;       // how to name the field's set bits, if it is a bit set
+	unsigned flagWord;    // which word of a multi-word bit set
 } FieldLabel;
 
 // One label per record of `serialised` (free() the result); player names come from `people`.

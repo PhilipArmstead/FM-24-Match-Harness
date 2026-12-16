@@ -26,6 +26,8 @@ enum {
 	UTF8_PATH_LENGTH = HARNESS_PATH_LENGTH * 3,
 	JOB_LENGTH = 4 * UTF8_PATH_LENGTH + 512,
 	SUMMARY_SHOWN = 10, // how many individual results `run` prints
+	CSV_MAX_COLUMNS = 128,
+	VERIFY_FILES = 5, // run's CSV, then the --detailed and --per-match statistics
 };
 
 typedef struct Path {
@@ -49,9 +51,17 @@ typedef struct RunOptions {
 	unsigned long threads;
 	const wchar_t *profile;
 	bool detailed;
+	bool perMatch;
 	bool humanControl;
 	bool keepBuild;
+	const wchar_t *verify; // expected results CSV
 } RunOptions;
+
+typedef struct CsvLine {
+	const char *fields[CSV_MAX_COLUMNS + 1];
+	size_t lengths[CSV_MAX_COLUMNS + 1];
+	size_t count;
+} CsvLine;
 
 static bool absolutePath(const wchar_t *argument, Path *out);
 static bool jobInputPath(Path *out, const wchar_t *extension);
@@ -68,7 +78,20 @@ static bool parseRunOption(int argc, wchar_t **argv, int *i, RunOptions *options
 static bool placeRunArgument(const wchar_t *argument, RunOptions *options);
 static bool parseRunArguments(int argc, wchar_t **argv, RunOptions *options);
 static bool defaultOutput(const Path *input, Path *output);
-static void printDetailedPaths(const Path *output);
+static void printDetailedPaths(const Path *output, bool perMatch);
+static bool statisticsPath(const wchar_t *csv, const wchar_t *suffix, wchar_t *out);
+static void csvFields(const char *line, const char *end, CsvLine *out);
+static void takeLine(const char **cursor, const char *end, CsvLine *out);
+static size_t firstDifference(const CsvLine *a, const CsvLine *b, const CsvLine *header, bool data);
+static bool csvMatches(
+	const char *actual,
+	size_t actualLength,
+	const char *expected,
+	size_t expectedLength,
+	char *difference,
+	size_t size
+);
+static int verifyRun(const Path *output, const Path *expected, const RunOptions *options);
 static bool parseSeedValue(const wchar_t *value, char *seed, size_t size);
 static bool parseFixtureOptions(int argc, wchar_t **argv, char *seed, size_t size, bool *full);
 static bool parsePersonId(const wchar_t *text, char *out, size_t size);
@@ -96,19 +119,22 @@ int commands_runWithProgress(int argc, wchar_t **argv, uintptr_t progressWindow)
 		fprintf(
 			stderr,
 			"usage: fm24ctl run <input.bin|.json> [seeds] [output.csv] [--threads N]"
-			" [--profile <samples.txt>] [--detailed] [--human-control] [--keep-build]\n"
+			" [--profile <samples.txt>] [--detailed] [--per-match] [--human-control] [--keep-build]"
+			" [--verify <expected.csv>]\n"
 		);
 		return EXIT_USAGE;
 	}
 	Path input;
 	Path output;
 	Path profile = {0};
+	Path expected = {0};
 	char seeds[256];
 	uint32_t teams[2] = {0};
 	bool encoded = false;
 	if (!absolutePath(options.input, &input) ||
 			!(options.output ? absolutePath(options.output, &output) : defaultOutput(&input, &output)) ||
 			(options.profile && !absolutePath(options.profile, &profile)) ||
+			(options.verify && !absolutePath(options.verify, &expected)) ||
 			!paths_toUtf8(options.seeds, seeds, sizeof seeds) || !prepareInput(&input, teams, &encoded)) {
 		return EXIT_FAILED;
 	}
@@ -118,13 +144,15 @@ int commands_runWithProgress(int argc, wchar_t **argv, uintptr_t progressWindow)
 		job,
 		sizeof job,
 		"command=run\ninput=%s\nseeds=%s\noutput=%s\nthreads=%lu\nprofile=%s\ndetailed=%d\n"
-		"human_control=%d\nkeep_build=%d\nhome_team=%.0u\naway_team=%.0u\nprogress_window=%llu\n",
+		"per_match=%d\nhuman_control=%d\nkeep_build=%d\nhome_team=%.0u\naway_team=%.0u\n"
+		"progress_window=%llu\n",
 		input.utf8,
 		seeds,
 		output.utf8,
 		options.threads,
 		profile.utf8,
 		options.detailed,
+		options.perMatch,
 		options.humanControl,
 		options.keepBuild,
 		teams[0],
@@ -145,9 +173,10 @@ int commands_runWithProgress(int argc, wchar_t **argv, uintptr_t progressWindow)
 		return EXIT_FAILED;
 	}
 	if (options.detailed) {
-		printDetailedPaths(&output);
+		printDetailedPaths(&output, options.perMatch);
 	}
-	return printSummary(&output);
+	int code = printSummary(&output);
+	return code == EXIT_OK && options.verify ? verifyRun(&output, &expected, &options) : code;
 }
 
 int commands_getNextFixture(int argc, wchar_t **argv) {
@@ -175,13 +204,24 @@ int commands_replaceTeam(int argc, wchar_t **argv) {
 
 int commands_replaceTeamWithResult(int argc, wchar_t **argv, char *result, size_t resultSize) {
 	bool home = argc > 1 && wcscmp(argv[1], L"replace-home") == 0;
-	bool full = argc == 6 && wcscmp(argv[5], L"--full") == 0;
-	if ((argc != 5 && !full) || !files_hasExtension(argv[2], L".json") ||
-			!files_hasExtension(argv[4], L".json")) {
+	bool full = false;
+	bool anyFixture = false;
+	bool known = argc >= 5 && argc <= 7;
+	for (int i = 5; known && i < argc; ++i) {
+		bool *flag = wcscmp(argv[i], L"--full") == 0          ? &full
+								 : wcscmp(argv[i], L"--any-fixture") == 0 ? &anyFixture
+																													: NULL;
+		known = flag && !*flag;
+		if (flag) {
+			*flag = true;
+		}
+	}
+	if (!known || !files_hasExtension(argv[2], L".json") || !files_hasExtension(argv[4], L".json")) {
 		(void)snprintf(result, resultSize, "Team replacement requires a .json fixture and output.");
 		fprintf(
 			stderr,
-			"usage: fm24ctl replace-%s <input.json> <team ID or club name> <output.json> [--full]\n",
+			"usage: fm24ctl replace-%s <input.json> <team ID or club name> <output.json> [--full]"
+			" [--any-fixture]\n",
 			home ? "home" : "away"
 		);
 		return EXIT_USAGE;
@@ -213,14 +253,16 @@ int commands_replaceTeamWithResult(int argc, wchar_t **argv, char *result, size_
 	(void)snprintf(
 		job,
 		sizeof job,
-		"command=replace_%s\ninput=%s\nteam=%s\nhome_team=%.0u\naway_team=%.0u\noutput=%s\nfull=%d\n",
+		"command=replace_%s\ninput=%s\nteam=%s\nhome_team=%.0u\naway_team=%.0u\noutput=%s\nfull=%d\n"
+		"any_fixture=%d\n",
 		home ? "home" : "away",
 		bin.utf8,
 		team,
 		teams[0],
 		teams[1],
 		output.utf8,
-		full
+		full,
+		anyFixture
 	);
 	(void)snprintf(
 		result,
@@ -883,6 +925,11 @@ static bool parseRunOption(int argc, wchar_t **argv, int *i, RunOptions *options
 		options->profile = argv[++*i];
 	} else if (wcscmp(name, L"--detailed") == 0) {
 		options->detailed = true;
+	} else if (wcscmp(name, L"--per-match") == 0) {
+		options->detailed = true; // the per-match rows go next to the averages
+		options->perMatch = true;
+	} else if (wcscmp(name, L"--verify") == 0 && hasValue) {
+		options->verify = argv[++*i];
 	} else if (wcscmp(name, L"--human-control") == 0) {
 		options->humanControl = true;
 	} else if (wcscmp(name, L"--keep-build") == 0) {
@@ -952,13 +999,167 @@ static bool defaultOutput(const Path *input, Path *output) {
 }
 
 // The files the DLL writes for --detailed: the output path without ".csv", plus "-players.csv"
-// and "-teams.csv" (see match_stats.h).
-static void printDetailedPaths(const Path *output) {
+// and "-teams.csv", and for --per-match "-players-per-match.csv" and "-teams-per-match.csv" (see
+// match_stats.h).
+static void printDetailedPaths(const Path *output, bool perMatch) {
 	size_t length = strlen(output->utf8);
 	size_t stem =
 		length > 4 && _stricmp(output->utf8 + length - 4, ".csv") == 0 ? length - 4 : length;
 	printf("player statistics: %.*s-players.csv\n", (int)stem, output->utf8);
 	printf("team statistics: %.*s-teams.csv\n", (int)stem, output->utf8);
+	if (perMatch) {
+		printf("per match: %.*s-players-per-match.csv\n", (int)stem, output->utf8);
+		printf("per match: %.*s-teams-per-match.csv\n", (int)stem, output->utf8);
+	}
+}
+
+// A statistics file next to a results CSV, named as the DLL names it ("" for the CSV itself).
+static bool statisticsPath(const wchar_t *csv, const wchar_t *suffix, wchar_t *out) {
+	size_t length = wcslen(csv);
+	size_t stem = !suffix[0]                                               ? length
+								: length > 4 && _wcsicmp(csv + length - 4, L".csv") == 0 ? length - 4
+																																				 : length;
+	int written = swprintf(out, HARNESS_PATH_LENGTH, L"%.*ls%ls", (int)stem, csv, suffix);
+	return written >= 0 && written < HARNESS_PATH_LENGTH;
+}
+
+// Splits a CSV line [line, end) into fields, keeping quoted commas; count is at most
+// CSV_MAX_COLUMNS + 1, which means too many.
+static void csvFields(const char *line, const char *end, CsvLine *out) {
+	out->count = 0;
+	const char *start = line;
+	bool quoted = false;
+	for (const char *c = line;; ++c) {
+		if (c < end && *c == '"') {
+			quoted = !quoted;
+		} else if (c == end || (*c == ',' && !quoted)) {
+			if (out->count == CSV_MAX_COLUMNS) {
+				++out->count;
+				return;
+			}
+			out->fields[out->count] = start;
+			out->lengths[out->count++] = (size_t)(c - start);
+			start = c + 1;
+			if (c == end) {
+				return;
+			}
+		}
+	}
+}
+
+// Splits the line at *cursor (before `end`) into `out` and moves *cursor past it.
+static void takeLine(const char **cursor, const char *end, CsvLine *out) {
+	const char *line = *cursor;
+	const char *next = memchr(line, '\n', (size_t)(end - line));
+	const char *stop = next ? next : end;
+	*cursor = next ? next + 1 : end;
+	csvFields(line, stop > line && stop[-1] == '\r' ? stop - 1 : stop, out);
+}
+
+// The first column where two lines with the same column count differ (`count` if none), ignoring
+// the "ms" column (wall time) in data lines.
+static size_t
+firstDifference(const CsvLine *a, const CsvLine *b, const CsvLine *header, bool data) {
+	for (size_t k = 0; k < a->count; ++k) {
+		bool timing = data && k < header->count && header->lengths[k] == 2 &&
+									memcmp(header->fields[k], "ms", 2) == 0;
+		if (!timing && (a->lengths[k] != b->lengths[k] ||
+										 memcmp(a->fields[k], b->fields[k], a->lengths[k]) != 0)) {
+			return k;
+		}
+	}
+	return a->count;
+}
+
+// Whether two CSV texts have the same header and values, ignoring the "ms" column. Otherwise
+// describes the first difference in `difference`.
+static bool csvMatches(
+	const char *actual,
+	size_t actualLength,
+	const char *expected,
+	size_t expectedLength,
+	char *difference,
+	size_t size
+) {
+	const char *a = actual;
+	const char *e = expected;
+	const char *aEnd = actual + actualLength;
+	const char *eEnd = expected + expectedLength;
+	CsvLine header = {0};
+	CsvLine got;
+	CsvLine wanted;
+	for (unsigned line = 1; a < aEnd || e < eEnd; ++line) {
+		if (a >= aEnd || e >= eEnd) {
+			(void)snprintf(
+				difference, size, "line %u: %s", line, a >= aEnd ? "missing" : "not in the expected file"
+			);
+			return false;
+		}
+		takeLine(&a, aEnd, &got);
+		takeLine(&e, eEnd, &wanted);
+		if (got.count > CSV_MAX_COLUMNS || wanted.count != got.count) {
+			(void)snprintf(difference, size, "line %u: a different number of columns", line);
+			return false;
+		}
+		if (line == 1) {
+			header = got;
+		}
+		size_t k = firstDifference(&got, &wanted, &header, line > 1);
+		if (k < got.count) {
+			bool named = k < header.count;
+			(void)snprintf(
+				difference,
+				size,
+				"line %u, %.*s: %.*s, expected %.*s",
+				line,
+				(int)(named ? header.lengths[k] : 1),
+				named ? header.fields[k] : "?",
+				(int)got.lengths[k],
+				got.fields[k],
+				(int)wanted.lengths[k],
+				wanted.fields[k]
+			);
+			return false;
+		}
+	}
+	return true;
+}
+
+// run --verify: compares the run's CSV (and its statistics files) with the expected ones.
+static int verifyRun(const Path *output, const Path *expected, const RunOptions *options) {
+	static const wchar_t *const suffixes[VERIFY_FILES] = {
+		L"", L"-players.csv", L"-teams.csv", L"-players-per-match.csv", L"-teams-per-match.csv"};
+	size_t files = options->perMatch ? 5 : options->detailed ? 3 : 1;
+	for (size_t i = 0; i < files; ++i) {
+		wchar_t actualPath[HARNESS_PATH_LENGTH] = L"";
+		wchar_t expectedPath[HARNESS_PATH_LENGTH] = L"";
+		ByteBuffer actual = {0};
+		ByteBuffer wanted = {0};
+		char difference[512] = "";
+		bool read = statisticsPath(output->wide, suffixes[i], actualPath) &&
+								statisticsPath(expected->wide, suffixes[i], expectedPath) &&
+								files_read(actualPath, &actual) && files_read(expectedPath, &wanted);
+		bool same = read && csvMatches(
+													(const char *)actual.data,
+													actual.length,
+													(const char *)wanted.data,
+													wanted.length,
+													difference,
+													sizeof difference
+												);
+		buffer_free(&actual);
+		buffer_free(&wanted);
+		if (!read) {
+			fprintf(stderr, "verify: cannot read %ls or %ls\n", actualPath, expectedPath);
+			return EXIT_FAILED;
+		}
+		if (!same) {
+			printf("verify: FAILED, %ls differs from %ls at %s\n", actualPath, expectedPath, difference);
+			return EXIT_FAILED;
+		}
+	}
+	printf("verify: identical to %s (%zu file%s)\n", expected->utf8, files, files == 1 ? "" : "s");
+	return EXIT_OK;
 }
 
 // get-next-fixture's options after the output path: `--seed N` (a decimal u32) and `--full`.

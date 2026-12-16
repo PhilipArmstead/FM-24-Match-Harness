@@ -265,6 +265,19 @@ but does not cancel DLL work; later jobs still wait for it.
 	  totals when a rebuilt line-up changes order or introduces another player.
 	  Reports are written only after every seed succeeds; a CSV or detailed-report
 	  write failure makes the job fail rather than reporting success.
+	- `--per-match` (implies `--detailed`): also `<output>-players-per-match.csv`
+	  and `-teams-per-match.csv`, one row per match (seed first). Each worker
+	  sums its match into its own `MatchStatsTotals` as well as the run's; the
+	  result slot keeps it until `writeReadyRows` reaches that seed, writes its
+	  rows next to the CSV row and frees it, so memory stays bounded by the
+	  matches finished out of order. Values are printed `%.17g`: every value
+	  is a multiple of 2^-20 (`exactValue`), so the per-match rows average
+	  exactly to the averaged files
+	- `--verify <expected.csv>` (runner only, no DLL change): after a
+	  successful run, compares the CSV and, with `--detailed`/`--per-match`,
+	  the statistics files with the same-named files beside `expected.csv`,
+	  field by field (quote-aware), skipping the `ms` column; the first
+	  difference fails the command
 	- both teams' in-match changes (substitutions etc.) are made by the game's
 	  AI, as when the game simulates a match nobody watches. Before kick-off
 	  the harness resets the human manager's control flags to "no match plan,
@@ -280,7 +293,7 @@ but does not cancel DLL work; later jobs still wait for it.
 	- `--full` (JSON only): also write the research keys: `bytes` and `paths`
 	  in the header, and `site`, `p` and `member` on each field. Without it
 	  the file keeps only the values and the labels (`name`, `player`,
-	  `flags`, `role`), about 1.5 MB instead of 5.4 MB. Both encode to the
+	  `slot`, `flags`, `role`), about 1.5 MB instead of 5.4 MB. Both encode to the
 	  same `.bin`
 5. `fm24ctl encode <in.json> <out.bin>` converts a config to a `.bin` input
    (no game needed).
@@ -294,7 +307,20 @@ but does not cancel DLL work; later jobs still wait for it.
    `db::TEAM` unique ID or a club short name (`database_findTeam`). The
    input's edits are re-applied as in `run`, except those to the replaced
    team. The output's `home_team`/`away_team` headers preserve both sides'
-   overrides for later replacements and per-seed builds. For each build the
+   overrides for later replacements and per-seed builds.
+   With `--any-fixture` the input needn't be the next fixture
+   (`seedBuilder_transplant`): the next fixture is built with the team on that
+   side and the input's seed (`buildSerialised`, so self-play mirroring
+   applies), the input is loaded and serialised again with its trace, and
+   `seedBuilder_spliceSide` replaces the input's team part
+   (`SITE_PART_HOME`/`AWAY`) and the fixture part's records written by that
+   team's reference call (`SITE_FIXTURE_HOME_TEAM`/`AWAY_TEAM`, return
+   addresses in `GAME_MATCH__serialize_part_2352_16`) with the build's. The
+   build's call chains are looked up in, or added to, the input's path table.
+   Comparing a game build against Walsall and one against Arsenal (same seed)
+   outside the away block found only 13 differing fields: that reference
+   (4), the weather change time, attendance and away fans (5) and three
+   unnamed home-manager values after its match focus. For each build the
    seed builder swaps the teams in three places and restores them afterwards
    (`swapTeams` in `seed_build.c`):
 	- the fixture's home (`+0x08`) and away (`+0x10`) pointers;
@@ -376,7 +402,11 @@ field meanings are in `docs/FIXTURE.md`.
 - **Seed:** the seed field has `"role": "seed"`.
 - **Labels:** blocks carry a `"name"` (`match`, `referee`, `venue`, `fixture`,
   `home.player[3]`, `away.manager`, `home.backroom[2]`, ...), and player
-  blocks also carry `"player"`. Fields whose meaning is known are named too:
+  blocks also carry `"player"` and `"slot"`: player *i* < 11 starts in
+  `<side>.manager.tactic.plan[0].slot[i]` (`MatchPlayer_PreMatchSetup` sets
+  `MATCH_PLAYER+1724` to the squad index, or −1 from 11), so `labels.c` keeps
+  each side's plan slot position and role masks as it walks them (the tactic
+  is written before the players) and names them on the block's first field. Fields whose meaning is known are named too:
   `.person_uid`, `.ratings`, `.ability` (caps every role rating),
   `.leadership_value`, `.role_rating[winger@AMR]` with its `.role` and
   `.position` bytes, and the team counts and flags. The weather

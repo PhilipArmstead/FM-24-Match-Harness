@@ -33,6 +33,7 @@ typedef struct SeedResult {
 	bool ok;
 	MatchResult match;
 	double milliseconds;
+	MatchStatsTotals *statistics; // --per-match: this match's statistics until its rows are written
 } SeedResult;
 
 // Shared by the workers of one job.
@@ -56,7 +57,9 @@ typedef struct Run {
 	LARGE_INTEGER frequency;
 	Profiler *profiler;        // samples worker 0 (the job thread)
 	MatchStatsTotals *details; // --detailed: player and team statistics summed over the seeds
-	SeedBuilder *seedBuilder;  // rebuilds the input per seed; NULL: patch the seed into the input
+	MatchStatsRows rows;       // --per-match: the per-match files, written in seed order
+	bool perMatch;
+	SeedBuilder *seedBuilder; // rebuilds the input per seed; NULL: patch the seed into the input
 } Run;
 
 typedef struct Worker {
@@ -82,6 +85,7 @@ static void reportProgress(Run *run);
 static DWORD WINAPI worker(LPVOID parameter);
 static void runWorkers(Run *run, unsigned count);
 static bool openRun(const Job *job, const ByteBuffer *input, Run *run);
+static void freeStatistics(SeedResult *result);
 static bool closeRun(Run *run);
 
 void jobs_run(const Job *job) {
@@ -246,9 +250,13 @@ static bool playSeed(
 		EnterCriticalSection(&run->lock);
 		ok = matchStats_add(run->details, match);
 		LeaveCriticalSection(&run->lock);
-		if (!ok) {
-			log_message("seed %u: out of memory accumulating player statistics", seed);
-		}
+	}
+	if (ok && run->perMatch) {
+		out->statistics = calloc(1, sizeof *out->statistics);
+		ok = out->statistics && matchStats_add(out->statistics, match);
+	}
+	if (!ok) {
+		log_message("seed %u: out of memory accumulating player statistics", seed);
 	}
 	out->milliseconds = elapsedMilliseconds(start, end, run->frequency);
 	match_delete(match);
@@ -279,13 +287,18 @@ static void writeReadyRows(Run *run) {
 			ok = false;
 			break;
 		}
+		if (run->perMatch &&
+				!matchStats_writeRows(&run->rows, result->statistics, result->match.seed)) {
+			ok = false;
+			break;
+		}
 		++run->written;
 	}
 	if (run->written != previous && fflush(run->csv) != 0) {
 		ok = false;
 	}
 	if (!ok) {
-		log_message("cannot write the results CSV");
+		log_message("cannot write the results CSV or the per-match statistics");
 		run->outputFailed = true;
 		atomic_store_explicit(&run->failed, true, memory_order_relaxed);
 	}
@@ -332,7 +345,11 @@ static DWORD WINAPI worker(LPVOID parameter) {
 		result.done = true;
 		EnterCriticalSection(&run->lock);
 		run->results[index] = result;
+		size_t first = run->written;
 		writeReadyRows(run);
+		for (size_t i = first; i < run->written; ++i) {
+			freeStatistics(&run->results[i]);
+		}
 		run->completed += result.ok;
 		run->homeWins += result.ok && result.match.homeGoals > result.match.awayGoals;
 		run->draws += result.ok && result.match.homeGoals == result.match.awayGoals;
@@ -387,12 +404,17 @@ static bool openRun(const Job *job, const ByteBuffer *input, Run *run) {
 	run->results = calloc(run->total, sizeof *run->results);
 	run->details = job->detailed ? calloc(1, sizeof *run->details) : NULL;
 	run->csv = _wfopen(job->output, L"wb");
-	if (!run->results || !run->csv || (job->detailed && !run->details)) {
-		log_message("out of memory, or cannot open the output file");
+	run->perMatch = job->perMatch && matchStats_openRows(&run->rows, job->output);
+	if (!run->results || !run->csv || (job->detailed && !run->details) ||
+			job->perMatch != run->perMatch) {
+		log_message("out of memory, or cannot open the output files");
 		free(run->results);
 		free(run->details);
 		if (run->csv) {
 			(void)fclose(run->csv);
+		}
+		if (run->perMatch) {
+			(void)matchStats_closeRows(&run->rows);
 		}
 		return false;
 	}
@@ -413,11 +435,26 @@ static bool closeRun(Run *run) {
 	if (!ok) {
 		log_message("cannot finish writing the results CSV");
 	}
+	if (run->perMatch && !matchStats_closeRows(&run->rows)) {
+		log_message("cannot finish writing the per-match statistics");
+		ok = false;
+	}
 	DeleteCriticalSection(&run->lock);
 	if (run->details) {
 		matchStats_free(run->details);
 	}
+	for (size_t i = 0; i < run->total; ++i) {
+		freeStatistics(&run->results[i]); // seeds after a failure were never written
+	}
 	free(run->details);
 	free(run->results);
 	return ok;
+}
+
+static void freeStatistics(SeedResult *result) {
+	if (result->statistics) {
+		matchStats_free(result->statistics);
+		free(result->statistics);
+		result->statistics = NULL;
+	}
 }

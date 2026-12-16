@@ -481,6 +481,62 @@ TEST(copies_either_team_block_over_the_other) {
 	trace_free(&built);
 }
 
+// A match with a fixture part (its home and away team references) and both team blocks.
+static void appendSpliceMatch(Serialised *s, const char *away, const char *awayReference) {
+	appendTestRecord(s, "m", "1ac76fb");
+	appendTestRecord(s, "f", "1ac77b3");
+	appendTestRecord(s, "HR", "1ac77b3>19bedbf>10");
+	appendTestRecord(s, awayReference, "1ac77b3>19bedda>10");
+	appendTestRecord(s, "g", "1ac77b3");
+	appendTestRecord(s, "HH", "1ac77d5>10");
+	appendTestRecord(s, away, "1ac77e8>10");
+	appendTestRecord(s, "x", "1ac77fe");
+}
+
+TEST(splices_one_side_and_its_fixture_reference_into_another_match) {
+	Serialised target = {0};
+	Serialised source = {0};
+	appendSpliceMatch(&target, "aaa", "ar");
+	appendTestRecord(&source, "M", "1ac76fb");
+	appendTestRecord(&source, "F", "1ac77b3");
+	appendTestRecord(&source, "hr", "1ac77b3>19bedbf>10");
+	appendTestRecord(&source, "AR", "1ac77b3>19bedda>10");
+	appendTestRecord(&source, "X", "1ac77b3>19bedda>20");
+	appendTestRecord(&source, "G", "1ac77b3");
+	appendTestRecord(&source, "hh", "1ac77d5>10");
+	appendTestRecord(&source, "bb", "1ac77e8>10");
+	appendTestRecord(&source, "ccc", "1ac77e8>30");
+	appendTestRecord(&source, "y", "1ac77fe");
+	ASSERT_BOOL_EQ(seedBuilder_spliceSide(&target, &source, 1), true);
+	static const char expected[] = "mfHRARXgHHbbcccx";
+	ASSERT_BOOL_EQ(target.bytes.length == sizeof expected - 1 && target.recordCount == 10, true);
+	if (target.bytes.length == sizeof expected - 1 && target.recordCount == 10) {
+		ASSERT_INT_EQ(memcmp(target.bytes.data, expected, sizeof expected - 1), 0);
+		ASSERT_BOOL_EQ(recordsTileBytes(&target), true);
+		ASSERT_BOOL_EQ(strcmp(target.paths[target.records[4].path], "1ac77b3>19bedda>20") == 0, true);
+		ASSERT_BOOL_EQ(strcmp(target.paths[target.records[8].path], "1ac77e8>30") == 0, true);
+	}
+	// The home side, from a copy of the match itself: nothing changes.
+	Serialised copy = {0};
+	appendSpliceMatch(&copy, "aaa", "ar");
+	trace_free(&source);
+	appendSpliceMatch(&source, "aaa", "ar");
+	ASSERT_BOOL_EQ(seedBuilder_spliceSide(&copy, &source, 0), true);
+	ASSERT_BOOL_EQ(copy.bytes.length == source.bytes.length, true);
+	if (copy.bytes.length == source.bytes.length) {
+		ASSERT_INT_EQ(memcmp(copy.bytes.data, source.bytes.data, copy.bytes.length), 0);
+	}
+	// A match without the team's fixture reference is left alone.
+	trace_free(&copy);
+	appendTestRecord(&copy, "f", "1ac77b3");
+	appendTestRecord(&copy, "aaa", "1ac77e8>10");
+	ASSERT_BOOL_EQ(seedBuilder_spliceSide(&copy, &source, 1), false);
+	ASSERT_BOOL_EQ(copy.bytes.length == 4 && copy.recordCount == 2, true);
+	trace_free(&copy);
+	trace_free(&source);
+	trace_free(&target);
+}
+
 TEST(builds_a_team_playing_itself_against_the_fixtures_opponent) {
 	uint8_t fixture[FIXTURE_AWAY + sizeof(void *)] = {0};
 	uint8_t teams[3] = {0}; // the fixture's home and away teams, and another
@@ -677,6 +733,108 @@ TEST(keeps_statistics_with_player_identity) {
 	ASSERT_BOOL_EQ(team->playerCount == 3 + 2 * MATCH_STATS_MAX_PLAYERS, true);
 	matchStats_free(&totals);
 	ASSERT_BOOL_EQ(totals.teams[0].players == NULL && totals.matches == 0, true);
+}
+
+// The value of `column` in the first line of `path` that starts with `prefix`, or NAN.
+static double csvValue(const wchar_t *path, const char *prefix, const char *column) {
+	FILE *file = _wfopen(path, L"rb");
+	if (!file) {
+		return NAN;
+	}
+	char line[4096];
+	int index = -1;
+	double value = NAN;
+	if (fgets(line, sizeof line, file)) {
+		int k = 0;
+		for (char *name = strtok(line, ",\r\n"); name; name = strtok(NULL, ",\r\n"), ++k) {
+			index = strcmp(name, column) == 0 ? k : index;
+		}
+	}
+	while (index >= 0 && isnan(value) && fgets(line, sizeof line, file)) {
+		if (strncmp(line, prefix, strlen(prefix)) != 0) {
+			continue;
+		}
+		char *field = line;
+		for (int k = 0; k < index && field; ++k) {
+			field = strchr(field, ',');
+			field = field ? field + 1 : NULL;
+		}
+		value = field ? strtod(field, NULL) : NAN;
+	}
+	(void)fclose(file);
+	return value;
+}
+
+TEST(per_match_rows_average_to_the_averages) {
+	static const float xg[3] = {0.1F, 0.35F, 0.0F}; // not exact in binary: rounding must not drift
+	static const uint8_t goals[3] = {1, 0, 2};
+	TestPlayer player;
+	_Alignas(void *) uint8_t home[1024] = {0};
+	_Alignas(void *) uint8_t away[1024] = {0};
+	_Alignas(void *) uint8_t result[160] = {0};
+	_Alignas(void *) uint8_t match[MATCH_TEAM_AWAY + sizeof(void *)] = {0};
+	uint16_t length = 90;
+	memcpy(result + RESULT_MATCH_LENGTH, &length, sizeof length);
+	setPointer(match, MATCH_RESULT, result);
+	setPointer(match, MATCH_TEAM_HOME, home);
+	setPointer(match, MATCH_TEAM_AWAY, away);
+	home[TEAM_PLAYER_COUNT] = 1;
+	wchar_t directory[MAX_PATH] = {0};
+	wchar_t output[MAX_PATH] = {0};
+	DWORD size = GetTempPathW(MAX_PATH, directory);
+	ASSERT_BOOL_EQ(size > 0 && size + 32 < MAX_PATH, true);
+	if (!size || size + 32 >= MAX_PATH) {
+		return;
+	}
+	(void)swprintf(output, MAX_PATH, L"%lsfm24-per-match-%lu.csv", directory, GetCurrentProcessId());
+	MatchStatsTotals totals = {0};
+	MatchStatsRows rows;
+	ASSERT_BOOL_EQ(matchStats_openRows(&rows, output), true);
+	for (uint32_t seed = 0; seed < 3; ++seed) {
+		setPlayer(&player, 10, goals[seed]);
+		memcpy(player.stats + playerValues[V_XG].offset, &xg[seed], sizeof xg[seed]);
+		setPointer(home, TEAM_PLAYERS, player.object);
+		MatchStatsTotals one = {0};
+		ASSERT_BOOL_EQ(matchStats_add(&totals, match) && matchStats_add(&one, match), true);
+		ASSERT_BOOL_EQ(rows.players == NULL || matchStats_writeRows(&rows, &one, seed), true);
+		matchStats_free(&one);
+	}
+	ASSERT_BOOL_EQ(matchStats_closeRows(&rows), true);
+	ASSERT_BOOL_EQ(matchStats_write(&totals, output), true);
+	matchStats_free(&totals);
+	static const wchar_t *const suffixes[] = {
+		L"-players.csv", L"-teams.csv", L"-players-per-match.csv", L"-teams-per-match.csv"};
+	wchar_t paths[4][MAX_PATH];
+	for (size_t i = 0; i < 4; ++i) {
+		ASSERT_BOOL_EQ(siblingPath(output, suffixes[i], paths[i], MAX_PATH), true);
+	}
+	static const char *const columns[] = {"xg", "goals"};
+	for (size_t c = 0; c < 2; ++c) {
+		double sum = 0;
+		double teamSum = 0;
+		for (unsigned seed = 0; seed < 3; ++seed) {
+			char prefix[16];
+			(void)snprintf(prefix, sizeof prefix, "%u,home,", seed);
+			sum += csvValue(paths[2], prefix, columns[c]);
+			teamSum += csvValue(paths[3], prefix, columns[c]);
+		}
+		char fromRows[32];
+		char fromTeamRows[32];
+		char averaged[32];
+		char teamAveraged[32];
+		(void)snprintf(fromRows, sizeof fromRows, "%.3f", sum / 3);
+		(void)snprintf(fromTeamRows, sizeof fromTeamRows, "%.3f", teamSum / 3);
+		(void)snprintf(averaged, sizeof averaged, "%.3f", csvValue(paths[0], "home,", columns[c]));
+		(void)snprintf(
+			teamAveraged, sizeof teamAveraged, "%.3f", csvValue(paths[1], "home,", columns[c])
+		);
+		ASSERT_BOOL_EQ(strcmp(fromRows, averaged) == 0, true);
+		ASSERT_BOOL_EQ(strcmp(fromTeamRows, teamAveraged) == 0, true);
+	}
+	(void)DeleteFileW(output);
+	for (size_t i = 0; i < 4 && !getenv("FM24_KEEP_TEST_FILES"); ++i) {
+		(void)DeleteFileW(paths[i]);
+	}
 }
 
 TEST(rejects_truncated_statistics_paths) {
@@ -999,6 +1157,44 @@ TEST(labels_tactical_familiarity) {
 	free(labels);
 }
 
+TEST(notes_each_players_starting_slot) {
+	uint8_t bytes[24] = {0};
+	uint32_t positions[2] = {1, 16 | 1U << 21}; // GK; DC, right of a pair
+	uint64_t roles[2] = {1 | 1ULL << 21, 1ULL << 24 | 1ULL << 22};
+	memcpy(bytes, &positions[0], 4);
+	memcpy(bytes + 4, &roles[0], 8);
+	memcpy(bytes + 12, &positions[1], 4);
+	memcpy(bytes + 16, &roles[1], 8);
+	TraceRecord records[17] = {
+		{.site = SITE_TACTIC_MENTALITY, .length = 1},
+		{.site = SITE_TACTIC_SLOT_POSITION, .offset = 0, .length = 4},
+		{.site = SITE_TACTIC_SLOT_ROLE, .offset = 4, .length = 8},
+		{.site = SITE_TACTIC_SLOT_POSITION, .offset = 12, .length = 4},
+		{.site = SITE_TACTIC_SLOT_ROLE, .offset = 16, .length = 8},
+	};
+	for (size_t i = 5; i < 17; ++i) {
+		records[i] = (TraceRecord){.site = SITE_PLAYER_FIRST, .path = 1};
+	}
+	char *paths[] = {"1ac77d5>1b6f34b>1a8971a", "1ac77d5>1b6f456>1a808b0"};
+	Serialised serialised = {.bytes = {.data = bytes, .length = sizeof bytes},
+		.records = records,
+		.recordCount = 17,
+		.paths = paths,
+		.pathCount = 2};
+	PeopleIndex people = {0};
+	FieldLabel *labels = labels_compute(&serialised, &people);
+	ASSERT_BOOL_EQ(labels != NULL, true);
+	if (!labels) {
+		return;
+	}
+	ASSERT_BOOL_EQ(labels[1].slot[0] == 0 && labels[4].slot[0] == 0, true);
+	ASSERT_BOOL_EQ(strcmp(labels[5].slot, "GK, goalkeeper, defend") == 0, true);
+	ASSERT_BOOL_EQ(strcmp(labels[6].slot, "DC right, ball_playing_defender, support") == 0, true);
+	ASSERT_BOOL_EQ(labels[7].slot[0] == 0, true); // slot 2 is not in the plan
+	ASSERT_BOOL_EQ(strcmp(labels[16].slot, "sub") == 0, true);
+	free(labels);
+}
+
 TEST(only_merges_valid_utf8_text) {
 	static const char *const valid[] = {
 		"text",
@@ -1083,5 +1279,11 @@ void registerDllTests(void) {
 	test_run("DLL names the managers' match focus", test_labels_match_focus);
 	test_run("DLL names the players' tactical familiarity", test_labels_tactical_familiarity);
 	test_run("DLL only exports valid UTF-8 as JSON text", test_only_merges_valid_utf8_text);
+	test_run("DLL notes each player's starting slot", test_notes_each_players_starting_slot);
+	test_run(
+		"DLL splices one side and its fixture reference into another match",
+		test_splices_one_side_and_its_fixture_reference_into_another_match
+	);
+	test_run("DLL per-match rows average to the averages", test_per_match_rows_average_to_the_averages);
 	buffer_free(&engineOutput);
 }

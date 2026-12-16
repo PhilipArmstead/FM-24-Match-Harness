@@ -44,10 +44,12 @@ typedef struct Job {
 	uintptr_t progressWindow; // run: optional viewer window receiving HARNESS_PROGRESS_MESSAGE
 	bool keepSeed;            // run: play the input's own seed once
 	bool detailed;            // run: also write per-player and per-team statistics (match_stats.h)
+	bool perMatch;            // run: also write those statistics one row per match (with detailed)
 	bool humanControl; // run: keep the input's "human in control" flags (no AI in-match changes)
 	bool keepBuild;    // run: patch each seed into the input instead of rebuilding it per seed
 	bool hasSeed;      // build_next: use `seed` instead of a clock value
 	bool full;         // build_next, replace: also write the research keys in a JSON config
+	bool anyFixture;   // replace: copy the side from a build of the next fixture into the input
 	bool dryRun;       // training_talks: only plan the talks
 	uint32_t seed;
 	char team[JOB_TEAM_LENGTH]; // replace: the new team; training_talks: the club (database_findTeam)

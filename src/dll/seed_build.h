@@ -56,3 +56,22 @@ size_t seedBuilder_editCount(const SeedBuilder *builder);
 bool seedBuilder_build(SeedBuilder *builder, uint32_t seed, ByteBuffer *out);
 
 void seedBuilder_close(SeedBuilder *builder);
+
+// replace --any-fixture: `input` (serialised match bytes of any fixture of the loaded save) with
+// side `side`'s (0 home, 1 away) team block and the fixture part's reference to that team taken
+// from the game's build of the human manager's next fixture with `team` on that side and `seed`.
+// Everything else stays the input's. `out` (zeroed or freed first) gets the result with its write
+// records, `next` the fixture built from. Must run on the job thread.
+bool seedBuilder_transplant(
+	const ByteBuffer *input,
+	unsigned side,
+	const uint8_t *team,
+	uint32_t seed,
+	Serialised *out,
+	NextFixture *next,
+	char *error,
+	size_t errorSize
+);
+
+// Replaces side `side`'s team block and fixture team reference in `target` with `source`'s.
+bool seedBuilder_spliceSide(Serialised *target, const Serialised *source, unsigned side);

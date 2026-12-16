@@ -218,8 +218,16 @@ static bool addTeam(
 );
 static bool siblingPath(const wchar_t *runOutput, const wchar_t *suffix, wchar_t *out, size_t size);
 static void writeQuoted(FILE *file, const char *text);
-static void writePlayers(FILE *file, const MatchStatsTotals *totals, const PeopleIndex *people);
-static void writeTeams(FILE *file, const MatchStatsTotals *totals);
+static void writeNumber(FILE *file, double value, bool exact);
+static void writePlayersHeader(FILE *file, bool perMatch);
+static void writePlayers(
+	FILE *file,
+	const MatchStatsTotals *totals,
+	const PeopleIndex *people,
+	const uint32_t *seed
+);
+static void writeTeamsHeader(FILE *file, bool perMatch);
+static void writeTeams(FILE *file, const MatchStatsTotals *totals, const uint32_t *seed);
 
 bool matchStats_add(MatchStatsTotals *totals, const uint8_t *match) {
 	const uint8_t *home = *(const uint8_t *const *)(match + MATCH_TEAM_HOME);
@@ -256,8 +264,10 @@ bool matchStats_write(const MatchStatsTotals *totals, const wchar_t *runOutput) 
 	if (ok) {
 		PeopleIndex people = {0};
 		(void)database_loadPeople(&people); // without it the players have no names
-		writePlayers(players, totals, &people);
-		writeTeams(teams, totals);
+		writePlayersHeader(players, false);
+		writePlayers(players, totals, &people, NULL);
+		writeTeamsHeader(teams, false);
+		writeTeams(teams, totals, NULL);
 		ok = !ferror(players) && !ferror(teams);
 		database_freePeople(&people);
 	}
@@ -267,6 +277,47 @@ bool matchStats_write(const MatchStatsTotals *totals, const wchar_t *runOutput) 
 	if (teams) {
 		ok = fclose(teams) == 0 && ok;
 	}
+	return ok;
+}
+
+bool matchStats_openRows(MatchStatsRows *rows, const wchar_t *runOutput) {
+	*rows = (MatchStatsRows){0};
+	wchar_t playersPath[HARNESS_PATH_LENGTH];
+	wchar_t teamsPath[HARNESS_PATH_LENGTH];
+	if (!siblingPath(runOutput, L"-players-per-match.csv", playersPath, HARNESS_PATH_LENGTH) ||
+			!siblingPath(runOutput, L"-teams-per-match.csv", teamsPath, HARNESS_PATH_LENGTH)) {
+		return false;
+	}
+	rows->players = _wfopen(playersPath, L"wb");
+	rows->teams = _wfopen(teamsPath, L"wb");
+	if (!rows->players || !rows->teams) {
+		(void)matchStats_closeRows(rows);
+		return false;
+	}
+	(void)database_loadPeople(&rows->people); // without it the players have no names
+	writePlayersHeader(rows->players, true);
+	writeTeamsHeader(rows->teams, true);
+	return !ferror(rows->players) && !ferror(rows->teams);
+}
+
+bool matchStats_writeRows(MatchStatsRows *rows, const MatchStatsTotals *match, uint32_t seed) {
+	writePlayers(rows->players, match, &rows->people, &seed);
+	writeTeams(rows->teams, match, &seed);
+	return !ferror(rows->players) && !ferror(rows->teams);
+}
+
+bool matchStats_closeRows(MatchStatsRows *rows) {
+	bool ok = true;
+	if (rows->players) {
+		ok = !ferror(rows->players) && ok;
+		ok = fclose(rows->players) == 0 && ok;
+	}
+	if (rows->teams) {
+		ok = !ferror(rows->teams) && ok;
+		ok = fclose(rows->teams) == 0 && ok;
+	}
+	database_freePeople(&rows->people);
+	*rows = (MatchStatsRows){0};
 	return ok;
 }
 
@@ -453,12 +504,31 @@ static void writeQuoted(FILE *file, const char *text) {
 	fputc('"', file);
 }
 
-static void writePlayers(FILE *file, const MatchStatsTotals *totals, const PeopleIndex *people) {
-	fprintf(file, "side,team,player,person_uid,matches,appearances,starts,minutes,rating");
+// Averages to three decimals; a single match's values exactly (they are multiples of 2^-20, see
+// exactValue), so that averaging the per-match rows reproduces the averages.
+static void writeNumber(FILE *file, double value, bool exact) {
+	fprintf(file, exact ? "%.17g" : "%.3f", value);
+}
+
+static void writePlayersHeader(FILE *file, bool perMatch) {
+	fprintf(
+		file,
+		"%sside,team,player,person_uid,matches,appearances,starts,minutes,rating",
+		perMatch ? "seed," : ""
+	);
 	for (size_t v = 0; v < MATCH_STATS_PLAYER_VALUES; ++v) {
 		fprintf(file, ",%s", playerValues[v].name);
 	}
 	fputc('\n', file);
+}
+
+// The rows of `totals`: averages per match, or with `seed` one match's values.
+static void writePlayers(
+	FILE *file,
+	const MatchStatsTotals *totals,
+	const PeopleIndex *people,
+	const uint32_t *seed
+) {
 	double matches = totals->matches ? totals->matches : 1;
 	for (int side = 0; side < 2; ++side) {
 		const TeamTotals *team = &totals->teams[side];
@@ -469,44 +539,55 @@ static void writePlayers(FILE *file, const MatchStatsTotals *totals, const Peopl
 			if (person) {
 				(void)database_personName(person, name, sizeof name);
 			}
+			if (seed) {
+				fprintf(file, "%u,", *seed);
+			}
 			fprintf(file, "%s,", sideNames[side]);
 			writeQuoted(file, team->name);
 			fputc(',', file);
 			writeQuoted(file, name);
 			fprintf(
 				file,
-				",%u,%u,%u,%u,%.1f,",
+				",%u,%u,%u,%u,",
 				player->uniqueId,
 				totals->matches,
 				player->appearances,
-				player->starts,
-				player->minutes / matches
+				player->starts
 			);
+			fprintf(file, seed ? "%.17g," : "%.1f,", player->minutes / matches);
 			if (player->appearances) {
 				fprintf(file, "%.2f", (double)player->ratingSum / 100.0 / player->appearances);
 			}
 			for (size_t v = 0; v < MATCH_STATS_PLAYER_VALUES; ++v) {
-				fprintf(file, ",%.3f", player->values[v] / matches);
+				fputc(',', file);
+				writeNumber(file, player->values[v] / matches, seed != NULL);
 			}
 			fputc('\n', file);
 		}
 	}
 }
 
-static void writeTeams(FILE *file, const MatchStatsTotals *totals) {
-	fprintf(file, "side,team,matches");
+static void writeTeamsHeader(FILE *file, bool perMatch) {
+	fprintf(file, "%sside,team,matches", perMatch ? "seed," : "");
 	for (size_t v = 0; v < MATCH_STATS_TEAM_VALUES; ++v) {
 		fprintf(file, ",%s", teamValues[v].name);
 	}
 	fputc('\n', file);
+}
+
+static void writeTeams(FILE *file, const MatchStatsTotals *totals, const uint32_t *seed) {
 	double matches = totals->matches ? totals->matches : 1;
 	for (int side = 0; side < 2; ++side) {
 		const TeamTotals *team = &totals->teams[side];
+		if (seed) {
+			fprintf(file, "%u,", *seed);
+		}
 		fprintf(file, "%s,", sideNames[side]);
 		writeQuoted(file, team->name);
 		fprintf(file, ",%u", totals->matches);
 		for (size_t v = 0; v < MATCH_STATS_TEAM_VALUES; ++v) {
-			fprintf(file, ",%.3f", team->values[v] / matches);
+			fputc(',', file);
+			writeNumber(file, team->values[v] / matches, seed != NULL);
 		}
 		fputc('\n', file);
 	}

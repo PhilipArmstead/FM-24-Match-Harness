@@ -112,9 +112,91 @@ TEST(replaces_either_team_and_preserves_both_overrides) {
 		ASSERT_BOOL_EQ(
 			strstr(submittedJob, "\nteam=Norwich City\nhome_team=678\naway_team=677\n") != NULL, true
 		);
-		ASSERT_BOOL_EQ(strstr(submittedJob, "\nfull=1\n") != NULL, true);
+		ASSERT_BOOL_EQ(strstr(submittedJob, "\nfull=1\nany_fixture=0\n") != NULL, true);
 		buffer_free(&writtenConfig);
 	}
+	wchar_t *anyFixture[] = {L"fm24ctl.exe",
+		L"replace-away",
+		L"old.json",
+		L"Liverpool",
+		L"out.json",
+		L"--any-fixture",
+		L"--full",
+		NULL};
+	char result[CLIENT_RESULT_LENGTH];
+	ASSERT_INT_EQ(commands_replaceTeamWithResult(7, anyFixture, result, sizeof result), EXIT_OK);
+	ASSERT_BOOL_EQ(strstr(submittedJob, "\nfull=1\nany_fixture=1\n") != NULL, true);
+	buffer_free(&writtenConfig);
+	anyFixture[6] = L"--any-fixture"; // twice
+	ASSERT_INT_EQ(commands_replaceTeamWithResult(7, anyFixture, result, sizeof result), EXIT_USAGE);
+	anyFixture[6] = L"--fast";
+	ASSERT_INT_EQ(commands_replaceTeamWithResult(7, anyFixture, result, sizeof result), EXIT_USAGE);
+}
+
+TEST(verifies_results_ignoring_only_the_timing_column) {
+	static const char expected[] = "seed,home_goals,away_goals,rng_final,ms\n"
+																 "1,2,0,00ab,3100.5\n"
+																 "2,1,1,00cd,2900.0\n";
+	static const char slower[] = "seed,home_goals,away_goals,rng_final,ms\r\n"
+															 "1,2,0,00ab,4100.5\r\n"
+															 "2,1,1,00cd,2950.0\r\n";
+	static const char changed[] = "seed,home_goals,away_goals,rng_final,ms\n"
+																"1,2,0,00ab,3100.5\n"
+																"2,1,2,00cd,2900.0\n";
+	static const char shorter[] = "seed,home_goals,away_goals,rng_final,ms\n"
+																"1,2,0,00ab,3100.5\n";
+	char difference[256] = "";
+	ASSERT_BOOL_EQ(
+		csvMatches(
+			slower, sizeof slower - 1, expected, sizeof expected - 1, difference, sizeof difference
+		),
+		true
+	);
+	ASSERT_BOOL_EQ(
+		csvMatches(
+			changed, sizeof changed - 1, expected, sizeof expected - 1, difference, sizeof difference
+		),
+		false
+	);
+	ASSERT_BOOL_EQ(strcmp(difference, "line 3, away_goals: 2, expected 1") == 0, true);
+	ASSERT_BOOL_EQ(
+		csvMatches(
+			shorter, sizeof shorter - 1, expected, sizeof expected - 1, difference, sizeof difference
+		),
+		false
+	);
+	ASSERT_BOOL_EQ(strcmp(difference, "line 3: missing") == 0, true);
+	// Quoted names may hold commas; a changed player statistic is named by its column.
+	static const char players[] = "side,team,player,goals\nhome,\"Brighton, Hove\",\"A\",0.250\n";
+	static const char other[] = "side,team,player,goals\nhome,\"Brighton, Hove\",\"A\",0.260\n";
+	ASSERT_BOOL_EQ(
+		csvMatches(players, sizeof players - 1, other, sizeof other - 1, difference, sizeof difference),
+		false
+	);
+	ASSERT_BOOL_EQ(strcmp(difference, "line 2, goals: 0.250, expected 0.260") == 0, true);
+	wchar_t path[HARNESS_PATH_LENGTH];
+	ASSERT_BOOL_EQ(statisticsPath(L"C:\\r\\a.CSV", L"-players-per-match.csv", path), true);
+	ASSERT_BOOL_EQ(wcscmp(path, L"C:\\r\\a-players-per-match.csv") == 0, true);
+	ASSERT_BOOL_EQ(statisticsPath(L"C:\\r\\a.csv", L"", path), true);
+	ASSERT_BOOL_EQ(wcscmp(path, L"C:\\r\\a.csv") == 0, true);
+}
+
+TEST(parses_per_match_and_verify_options) {
+	wchar_t *arguments[] = {L"fm24ctl.exe",
+		L"run",
+		L"in.json",
+		L"1-10",
+		L"--per-match",
+		L"--verify",
+		L"old.csv",
+		NULL};
+	RunOptions options;
+	ASSERT_BOOL_EQ(parseRunArguments(7, arguments, &options), true);
+	ASSERT_BOOL_EQ(options.perMatch && options.detailed, true);
+	ASSERT_BOOL_EQ(options.verify && wcscmp(options.verify, L"old.csv") == 0, true);
+	ASSERT_BOOL_EQ(options.output == NULL && wcscmp(options.seeds, L"1-10") == 0, true);
+	wchar_t *missing[] = {L"fm24ctl.exe", L"run", L"in.json", L"--verify", NULL};
+	ASSERT_BOOL_EQ(parseRunArguments(4, missing, &options), false);
 }
 
 TEST(parses_player_ids_and_blocks) {
@@ -431,6 +513,11 @@ void registerRunnerTests(void) {
 	);
 	test_run("runner rejects malformed CLI numbers", test_rejects_malformed_cli_numbers);
 	test_run("runner parses player IDs and blocks", test_parses_player_ids_and_blocks);
+	test_run(
+		"runner verifies results ignoring only the timing column",
+		test_verifies_results_ignoring_only_the_timing_column
+	);
+	test_run("runner parses --per-match and --verify", test_parses_per_match_and_verify_options);
 	test_run(
 		"runner reads development files as job values", test_reads_development_files_as_job_values
 	);
