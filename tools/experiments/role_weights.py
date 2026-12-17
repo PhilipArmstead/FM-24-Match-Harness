@@ -5,7 +5,9 @@ Run from bin/ on Windows, with the harness built there and FM24 idle after
 
     python -I ../tools/experiments/role_weights.py design --slot 10 --opponent "Barrow" --profiles 400 --seeds 1-50
     python -I ../tools/experiments/role_weights.py design --slot 9 --opponent Woking --profiles 600 --seeds 1-20 --range 13 20 --label top-13/Woking --keep-build
+    python -I ../tools/experiments/role_weights.py design --slot 2 7 --opponent Woking --profiles 100 --seeds 1-20 --label dm-support/Woking --keep-build
     python -I ../tools/experiments/role_weights.py fit
+    python -I ../tools/experiments/role_weights.py fit --label dm-support
     python -I ../tools/experiments/role_weights.py score 2000040347 2000334661
 
 design: exports the next fixture (seed 42), replaces the away side with --opponent
@@ -15,7 +17,9 @@ uniformly from shown 5-20; the rest stay as the player has them. Every profile
 plays the same seeds with --human-control (no substitutions, so the player plays
 the full match). One row per profile is appended to
 results/role_weights/<opponent>/profiles.csv; an interrupted design resumes
-where it stopped (profiles are deterministic in their index).
+where it stopped (profiles are deterministic in their index). With several --slot values
+(one role played twice, e.g. two Defensive Midfielders) each slot gets its own profile
+every match, and fit shares one set of weights between them.
 
 fit: two ordinary least squares fits, summed, on the shown values of VARIED minus 10:
 - creation: team xG difference (home xG - away xG, per match), without Heading and
@@ -64,6 +68,7 @@ GOAL_TERMS = (
     "jumping_reach,acceleration,pace,heading,balance,anticipation,weak_foot,strength,consistency,"
     "dribbling,finishing,agility,concentration,stamina,heading*jumping_reach"
 ).split(",")
+PLAYER_OUTCOMES = ("minutes", "rating", "goals", "xg", "xa", "assists", "shots")
 OUTCOMES = ("xg_for", "xg_against", "goals_for", "goals_against", "minutes", "rating", "goals", "xg", "xa", "assists", "shots")
 
 
@@ -115,8 +120,9 @@ def uid_of(fixture, slot):
     return next(x["u32"] for x in fixture["fields"] if x.get("name") == f"home.player[{slot}].person_uid")
 
 
-def play(fm24ctl, fixture_path, seeds, count, uid, *flags, stats=()):
-    """Plays the fixture; returns the outcome row (plus the player's `stats`) and deletes the run's files."""
+def play(fm24ctl, fixture_path, seeds, count, uid, *flags, stats=(), others=None):
+    """Plays the fixture; returns the outcome row (plus the player's `stats`) and deletes the run's files.
+    others: {prefix: uid} of more home players, whose PLAYER_OUTCOMES are added as "<prefix>_<name>"."""
     output = fixture_path.with_suffix(".csv")
     fm24ctl_run(fm24ctl, "run", fixture_path, seeds, output, "--detailed", "--human-control", *flags)
     players = output.with_name(output.stem + "-players.csv")
@@ -128,9 +134,11 @@ def play(fm24ctl, fixture_path, seeds, count, uid, *flags, stats=()):
     with teams.open(encoding="utf-8", newline="") as f:
         side = {r["side"]: r for r in csv.DictReader(f)}
     with players.open(encoding="utf-8", newline="") as f:
-        me = next((r for r in csv.DictReader(f) if r["side"] == "home" and int(r["person_uid"]) == uid), None)
-    if me is None:
-        raise ValueError(f"{players}: player {uid} has no row")
+        home = {int(r["person_uid"]): r for r in csv.DictReader(f) if r["side"] == "home"}
+    for u in (uid, *(others or {}).values()):
+        if u not in home:
+            raise ValueError(f"{players}: player {u} has no row")
+    me = home[uid]
     row = {
         "xg_for": side["home"]["xg"],
         "xg_against": side["away"]["xg"],
@@ -139,6 +147,8 @@ def play(fm24ctl, fixture_path, seeds, count, uid, *flags, stats=()):
         "minutes": float(me["minutes"]),
         **{k: me[k] for k in ("rating", "goals", "xg", "xa", "assists", "shots", *stats)},
     }
+    for prefix, u in (others or {}).items():
+        row.update({f"{prefix}_{k}": float(home[u][k]) if k == "minutes" else home[u][k] for k in PLAYER_OUTCOMES})
     for path in (output, players, teams):
         path.unlink()
     return row
@@ -168,15 +178,19 @@ def design(args):
             export.replace(base)
     with base.open(encoding="utf-8") as f:
         fixture = json.load(f)
-    ratings_of(fixture, args.slot)  # fails early on a bad slot
-    uid = uid_of(fixture, args.slot)
+    slots, key = args.slot, "+".join(map(str, args.slot))
+    for slot in slots:
+        ratings_of(fixture, slot)  # fails early on a bad slot
+    uids = [uid_of(fixture, slot) for slot in slots]
     table = directory / "profiles.csv"
-    header = ["profile", "slot", "seeds", *VARIED, *OUTCOMES]
+    # the first slot's columns are unprefixed, as with one slot; each other slot's are "<slot>_<name>"
+    header = ["profile", "slot", "seeds", *VARIED, *OUTCOMES,
+              *(f"{slot}_{c}" for slot in slots[1:] for c in (*VARIED, *PLAYER_OUTCOMES))]
     done = set()
     if table.is_file():
         with table.open(encoding="utf-8", newline="") as f:
             for r in csv.DictReader(f):
-                if r["slot"] != str(args.slot) or r["seeds"] != args.seeds:
+                if r["slot"] != key or r["seeds"] != args.seeds:
                     raise ValueError(f"{table} was made with another --slot or --seeds; use a new --opponent label or move it")
                 done.add(int(r["profile"]))
     else:
@@ -186,15 +200,19 @@ def design(args):
     started = time.perf_counter()
     todo = [i for i in range(args.profiles) if i not in done]
     for n, i in enumerate(todo, 1):
-        shown = profile(i, *args.range)
+        # slot k of profile i gets profile i * len(slots) + k: independent, and profile i itself with one slot
+        shown = [profile(i * len(slots) + k, *args.range) for k in range(len(slots))]
         with base.open(encoding="utf-8") as f:
             fixture = json.load(f)
-        apply_profile(ratings_of(fixture, args.slot), shown)
+        for slot, values in zip(slots, shown):
+            apply_profile(ratings_of(fixture, slot), values)
         with variant.open("w", encoding="utf-8") as f:
             json.dump(fixture, f, ensure_ascii=False)
-        row = play(fm24ctl, variant, args.seeds, count, uid, *(["--keep-build"] if args.keep_build else []))
+        row = play(fm24ctl, variant, args.seeds, count, uids[0], *(["--keep-build"] if args.keep_build else []),
+                   others=dict(zip(map(str, slots[1:]), uids[1:])))
+        extra = {f"{slot}_{a}": v for slot, values in zip(slots[1:], shown[1:]) for a, v in values.items()}
         with table.open("a", encoding="utf-8", newline="") as f:
-            csv.DictWriter(f, fieldnames=header).writerow({"profile": i, "slot": args.slot, "seeds": args.seeds, **shown, **row})
+            csv.DictWriter(f, fieldnames=header).writerow({"profile": i, "slot": key, "seeds": args.seeds, **shown[0], **extra, **row})
         elapsed = time.perf_counter() - started
         xgd = float(row["xg_for"]) - float(row["xg_against"])
         print(f"profile {i}: xGD {xgd:+.3f}, {row['minutes']:.0f} min ({n}/{len(todo)}, {elapsed / n:.1f} s each)", flush=True)
@@ -260,16 +278,24 @@ def self_test():
         assert abs(bi - t) < 4 * s, (t, bi, s)
 
 
+def slot_prefixes(r):
+    """Column prefixes of a profile row's slots: "" for the first, "<slot>_" for each other."""
+    return ["", *(f"{s}_" for s in r["slot"].split("+")[1:])]
+
+
 def fit_parts(data, opponents):
-    """(weight, se) per term: the creation and conversion fits summed, and each fit's R²."""
-    rows = [(o, r, {a: float(r[a]) for a in VARIED}) for o in opponents for r in data[o]]
+    """(weight, se) per term: the creation and conversion fits summed, and each fit's R². With several slots
+    (one role) the weights are shared: each term is summed over the slots, and conversion is all their goals - xG.
+    Heading and Finishing are left out of creation only with one slot: a defender's heading can change xG."""
+    rows = [(o, r, [{a: float(r[p + a]) for a in VARIED} for p in slot_prefixes(r)]) for o in opponents for r in data[o]]
+    single = all(len(shown) == 1 for _, _, shown in rows)
     parts = (
-        ([t for t in TERMS if t not in (*AFTER_XG, "heading*leap")], lambda r: float(r["xg_for"]) - float(r["xg_against"])),
-        (TERMS, lambda r: float(r["goals"]) - float(r["xg"])),
+        ([t for t in TERMS if not single or t not in (*AFTER_XG, "heading*leap")], lambda r: float(r["xg_for"]) - float(r["xg_against"])),
+        (TERMS, lambda r: sum(float(r[p + "goals"]) - float(r[p + "xg"]) for p in slot_prefixes(r))),
     )
     weights, variances, fits = dict.fromkeys(TERMS, 0.0), dict.fromkeys(TERMS, 0.0), []
     for terms, outcome in parts:
-        b, se, r2 = solve_ols([[float(o == p) for p in opponents] + [term(shown, t) for t in terms] for o, _, shown in rows],
+        b, se, r2 = solve_ols([[float(o == p) for p in opponents] + [sum(term(v, t) for v in shown) for t in terms] for o, _, shown in rows],
                               [outcome(r) for _, r, _ in rows])
         fits.append(r2)
         for t, w, s in zip(terms, b[len(opponents):], se[len(opponents):]):
@@ -278,10 +304,11 @@ def fit_parts(data, opponents):
     return weights, {t: math.sqrt(v) for t, v in variances.items()}, fits
 
 
-def fit(_args):
+def fit(args):
     self_test()
     data = {}
-    for table in sorted(RESULTS.glob("*/profiles.csv")):
+    folder = RESULTS / args.label if args.label else RESULTS
+    for table in sorted(folder.glob("*/profiles.csv")):
         with table.open(encoding="utf-8", newline="") as f:
             data[table.parent.name] = list(csv.DictReader(f))
     if not data:
@@ -289,7 +316,7 @@ def fit(_args):
     opponents = list(data)
     results = {o: fit_parts(data, [o]) for o in opponents}
     pooled, errors, fits = fit_parts(data, opponents)
-    weights = RESULTS / "weights.csv"
+    weights = folder / "weights.csv"
     with weights.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["attribute", "weight", "se", *(f"weight_{o}" for o in opponents), *(f"se_{o}" for o in opponents)])
@@ -303,6 +330,8 @@ def fit(_args):
         span = "" if "*" in t else f"{15 * pooled[t]:+.3f}"
         print(f"{t:<22} {pooled[t]:+8.4f} {1.96 * errors[t]:7.4f} {span:>7}  " + " ".join(f"{results[o][0][t]:+10.4f}" for o in opponents))
     print(f"weights written to {weights}")
+    if any("+" in r["slot"] for rows in data.values() for r in rows):
+        return  # the own-goals fit below is for a forward
     rows = [(o, {a: float(r[a]) for a in VARIED}, float(r["goals"])) for o in opponents for r in data[o]]
     bases, b, se = fit_log([o for o, _, _ in rows], [[term(shown, t) for t in GOAL_TERMS] for _, shown, _ in rows], [g for *_, g in rows])
     print(f"own goals without penalties: {sum(bases) / len(bases):.3f} x exp(sum), ±95%: "
@@ -333,14 +362,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="mode", required=True)
     d = sub.add_parser("design")
-    d.add_argument("--slot", type=int, required=True, help="home.player index (= tactic slot) to vary")
+    d.add_argument("--slot", type=int, nargs="+", required=True,
+                   help="home.player index (= tactic slot) to vary; several for one role played twice, each with its own profile")
     d.add_argument("--opponent", help="away team for replace-away (ID or short name); omit for the real opponent")
     d.add_argument("--profiles", type=int, default=400)
     d.add_argument("--seeds", default="1-50")
     d.add_argument("--range", type=int, nargs=2, default=(5, 20), metavar=("LOW", "HIGH"), help="shown range of each varied attribute")
     d.add_argument("--label", help="results subfolder instead of the opponent's name, e.g. top-13/Woking (fit reads only */profiles.csv)")
     d.add_argument("--keep-build", action="store_true", help="for an old fixture.json copied into the folder: the save has moved on")
-    sub.add_parser("fit")
+    sub.add_parser("fit").add_argument("--label", help="fit the */profiles.csv under this results subfolder, e.g. dm-support")
     s = sub.add_parser("score")
     s.add_argument("ids", nargs="+", type=int, help="person unique IDs")
     args = parser.parse_args()

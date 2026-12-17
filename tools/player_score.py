@@ -4,15 +4,19 @@ Run with FM24 running and idle (any directory):
 
     python -I tools/player_score.py 29243422 AF
     python -I tools/player_score.py pearce.json AF      # a `fm24ctl get-player` file, offline
+    python -I tools/player_score.py 67217524 DM
 
 Prints:
 - goals/match: expected change in his team's goal difference per match against the
   same player with every weighted attribute at 10.
 - rating 0-100: 0 is the worst possible profile, 100 the best.
-- own goals/match: how many he scores himself, without and with the team's penalties.
+- own goals/match (AF only): how many he scores himself, without and with the team's penalties.
 - the attributes adding and costing the most.
 
-Weights come from results/role_weights/ (KB "FM24 Advanced Forward — Attribute Weights"):
+DM: Defensive Midfielder (support), linear, from results/role_weights/dm-support/ (KB "FM24
+Defensive Midfielder (support) — Attribute Weights").
+
+AF weights come from results/role_weights/ (KB "FM24 Advanced Forward — Attribute Weights"):
 per shown point, pooled over three opponents, fitted on team xG difference plus the
 player's own goals - xG (xG can't see how well he strikes the ball). Finishing uses its
 dedicated measurement instead (Finishing 5 vs 20 over 24,000 matches). The AF score is formula v4:
@@ -48,6 +52,20 @@ ROLES = {
         "decisions": -0.00173,
         # Finishing 5 vs 20, 24,000 matches: the mean of Haaland (0.0075) and Pearce (0.0039)
         "finishing": 0.0057,
+    },
+    # Defensive Midfielder (support), Warrington "424 attacking", both DM slots (2 and 7) with one set of
+    # weights; 2,300 profile pairs x 20 seeds (role_weights.py fit --label dm-support). Heading and Finishing
+    # are fitted here, not measured apart: a defender's heading can change the opponent's xG.
+    # Heading x leap (-0.00000) is left out. Checked on 12 real DMs (dm_players.py): all 47 clear pairs in order.
+    "DM": {
+        "pace": 0.01733, "acceleration": 0.01655, "leap": 0.00787, "dribbling": 0.00461, "agility": 0.00412,
+        "stamina": 0.00401, "long_shots": 0.00352, "anticipation": 0.00298, "balance": 0.00289, "passing": 0.00272,
+        "consistency": 0.00267, "composure": 0.00262, "work_rate": 0.00259, "concentration": 0.00256,
+        "strength": 0.00142, "decisions": 0.00137, "determination": 0.00117, "first_touch": 0.00095,
+        "weak_foot": 0.00088, "natural_fitness": 0.00076, "teamwork": 0.00049, "positioning": 0.00046,
+        "crossing": 0.00043, "tackling": 0.00041, "marking": 0.00029, "technique": 0.00018, "finishing": -0.00009,
+        "flair": -0.00022, "bravery": -0.00025, "off_the_ball": -0.00035, "vision": -0.00059, "heading": -0.00089,
+        "aggression": -0.00139, "dirtiness": -0.00156,
     },
 }
 
@@ -168,6 +186,9 @@ def self_test():
     assert abs(sum(parts.values()) - goals) < 1e-12
     slow = {**ten, "pace": 5}
     assert score(slow, w, bend)[0] == score(slow, w)[0]
+    dm = ROLES["DM"]
+    assert abs(score(ten, dm)[0]) < 1e-12
+    assert abs(score({**ten, "pace": 100}, dm)[0] - 10 * dm["pace"]) < 1e-12
 
 
 def main():
@@ -184,7 +205,8 @@ def main():
         parts[t.split("*")[0]] += parts.pop(t)
     order = sorted(parts, key=parts.get, reverse=True)
     print(f"{name} as {args.role}: {goals:+.3f} goals/match vs an all-10 player, rating {rating:.0f}/100")
-    print(f"  own goals/match: {own_goals(ratings, args.role):.2f}, or {own_goals(ratings, args.role, True):.2f} as the penalty taker")
+    if args.role in OWN_GOALS:
+        print(f"  own goals/match: {own_goals(ratings, args.role):.2f}, or {own_goals(ratings, args.role, True):.2f} as the penalty taker")
     print("  adds most:  " + ", ".join(f"{a.replace('_', ' ')} {displayed(ratings, a)} ({parts[a]:+.3f})" for a in order[:4]))
     print("  costs most: " + ", ".join(f"{a.replace('_', ' ')} {displayed(ratings, a)} ({parts[a]:+.3f})" for a in order[::-1][:4]))
 
