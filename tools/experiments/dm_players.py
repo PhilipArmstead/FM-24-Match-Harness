@@ -168,8 +168,8 @@ def player_file(uid):
 
 def describe(q, fields):
     ca = next(x["u16"] for x in fields if x.get("name", "").endswith("current_ability"))
-    return {"ca": ca, "pos_dm": round(q["pos_dm"] * 5),  # stored 1-20, not five per point "pace": q["pace"], "acceleration": q["acceleration"],
-            "jumping_reach": q["jumping_reach"], "defending": round(sum(q[a] for a in KEY) / len(KEY), 1)}
+    return {"ca": ca, "pos_dm": round(q["pos_dm"] * 5),  # stored 1-20, not five per point
+            "pace": q["pace"], "acceleration": q["acceleration"], "jumping_reach": q["jumping_reach"], "defending": round(sum(q[a] for a in KEY) / len(KEY), 1)}
 
 
 def baseline_scores():

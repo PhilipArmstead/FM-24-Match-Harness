@@ -8,6 +8,8 @@ Run from bin/ on Windows, with the harness built there and FM24 idle after
     python -I ../tools/experiments/role_weights.py design --slot 2 7 --opponent Woking --profiles 100 --seeds 1-20 --label dm-support/Woking --keep-build
     python -I ../tools/experiments/role_weights.py fit
     python -I ../tools/experiments/role_weights.py fit --label dm-support
+    python -I ../tools/experiments/role_weights.py design --slot 0 --role gk --opponent Woking --profiles 150 --seeds 1-20 --label gk-sk/Woking --keep-build
+    python -I ../tools/experiments/role_weights.py fit --label gk-sk
     python -I ../tools/experiments/role_weights.py score 2000040347 2000334661
 
 design: exports the next fixture (seed 42), replaces the away side with --opponent
@@ -19,7 +21,9 @@ the full match). One row per profile is appended to
 results/role_weights/<opponent>/profiles.csv; an interrupted design resumes
 where it stopped (profiles are deterministic in their index). With several --slot values
 (one role played twice, e.g. two Defensive Midfielders) each slot gets its own profile
-every match, and fit shares one set of weights between them.
+every match, and fit shares one set of weights between them. With --role gk (one slot, the
+goalkeeper) it varies GK_VARIED instead, records GK_STATS, and fit regresses xG for - goals
+against: shot-stopping acts after xG, sweeping and distribution move both sides' xG.
 
 fit: two ordinary least squares fits, summed, on the shown values of VARIED minus 10:
 - creation: team xG difference (home xG - away xG, per match), without Heading and
@@ -68,6 +72,15 @@ GOAL_TERMS = (
     "jumping_reach,acceleration,pace,heading,balance,anticipation,weak_foot,strength,consistency,"
     "dribbling,finishing,agility,concentration,stamina,heading*jumping_reach"
 ).split(",")
+# Goalkeeper (--role gk): the goalkeeping attributes (with the tendencies Rushing Out, Punching and Eccentricity),
+# mentals, physicals and distribution. Outfield-only attributes, set pieces and the hidden ones stay his own.
+GK_VARIED = (
+    "handling,reflexes,aerial_reach,one_on_ones,command_of_area,communication,kicking,throwing,rushing_out,punching,"
+    "eccentricity,anticipation,decisions,positioning,concentration,composure,bravery,teamwork,work_rate,determination,"
+    "aggression,agility,acceleration,pace,strength,stamina,jumping_reach,balance,natural_fitness,passing,first_touch,"
+    "vision,technique,weak_foot,consistency,dirtiness"
+).split(",")
+GK_STATS = ("saves_held", "saves_parried", "saves_tipped", "goals_conceded", "passes_attempted", "passes_completed")
 PLAYER_OUTCOMES = ("minutes", "rating", "goals", "xg", "xa", "assists", "shots")
 OUTCOMES = ("xg_for", "xg_against", "goals_for", "goals_against", "minutes", "rating", "goals", "xg", "xa", "assists", "shots")
 
@@ -83,8 +96,11 @@ def fm24ctl_run(fm24ctl, *args):
     subprocess.run([str(fm24ctl), *map(str, args)], cwd=fm24ctl.parent, check=True, stdout=subprocess.DEVNULL)
 
 
-def profile(index, low=5, high=20):
-    """Shown values (low-high) of VARIED for profile `index`, the same on every invocation."""
+def profile(index, low=5, high=20, role="outfield"):
+    """Shown values (low-high) of VARIED (GK_VARIED for role "gk") for profile `index`, the same on every invocation."""
+    if role == "gk":
+        rng = random.Random(f"role_weights-gk-{low}-{high}-{index}")
+        return {a: rng.randint(low, high) for a in GK_VARIED}
     rng = random.Random(f"role_weights-{index}" if (low, high) == (5, 20) else f"role_weights-{low}-{high}-{index}")
     return {a: rng.randint(low, high) for a in VARIED}
 
@@ -184,14 +200,18 @@ def design(args):
     uids = [uid_of(fixture, slot) for slot in slots]
     table = directory / "profiles.csv"
     # the first slot's columns are unprefixed, as with one slot; each other slot's are "<slot>_<name>"
-    header = ["profile", "slot", "seeds", *VARIED, *OUTCOMES,
+    gk = args.role == "gk"
+    if gk and len(slots) > 1:
+        raise ValueError("--role gk takes one --slot")
+    attributes, stats = (GK_VARIED, GK_STATS) if gk else (VARIED, ())
+    header = ["profile", "slot", "seeds", *attributes, *OUTCOMES, *stats,
               *(f"{slot}_{c}" for slot in slots[1:] for c in (*VARIED, *PLAYER_OUTCOMES))]
     done = set()
     if table.is_file():
         with table.open(encoding="utf-8", newline="") as f:
             for r in csv.DictReader(f):
-                if r["slot"] != key or r["seeds"] != args.seeds:
-                    raise ValueError(f"{table} was made with another --slot or --seeds; use a new --opponent label or move it")
+                if r["slot"] != key or r["seeds"] != args.seeds or ("reflexes" in r) != gk:
+                    raise ValueError(f"{table} was made with another --slot, --seeds or --role; use a new --opponent label or move it")
                 done.add(int(r["profile"]))
     else:
         with table.open("w", encoding="utf-8", newline="") as f:
@@ -201,7 +221,7 @@ def design(args):
     todo = [i for i in range(args.profiles) if i not in done]
     for n, i in enumerate(todo, 1):
         # slot k of profile i gets profile i * len(slots) + k: independent, and profile i itself with one slot
-        shown = [profile(i * len(slots) + k, *args.range) for k in range(len(slots))]
+        shown = [profile(i * len(slots) + k, *args.range, role=args.role) for k in range(len(slots))]
         with base.open(encoding="utf-8") as f:
             fixture = json.load(f)
         for slot, values in zip(slots, shown):
@@ -209,7 +229,7 @@ def design(args):
         with variant.open("w", encoding="utf-8") as f:
             json.dump(fixture, f, ensure_ascii=False)
         row = play(fm24ctl, variant, args.seeds, count, uids[0], *(["--keep-build"] if args.keep_build else []),
-                   others=dict(zip(map(str, slots[1:]), uids[1:])))
+                   stats=stats, others=dict(zip(map(str, slots[1:]), uids[1:])))
         extra = {f"{slot}_{a}": v for slot, values in zip(slots[1:], shown[1:]) for a, v in values.items()}
         with table.open("a", encoding="utf-8", newline="") as f:
             csv.DictWriter(f, fieldnames=header).writerow({"profile": i, "slot": key, "seeds": args.seeds, **shown[0], **extra, **row})
@@ -304,6 +324,15 @@ def fit_parts(data, opponents):
     return weights, {t: math.sqrt(v) for t, v in variances.items()}, fits
 
 
+def fit_gk(data, opponents):
+    """(weight, se) per GK_VARIED attribute and [R²]: xG for - goals against (the keeper's saves act after xG) on
+    shown - 10, with one intercept per opponent."""
+    rows = [(o, r) for o in opponents for r in data[o]]
+    b, se, r2 = solve_ols([[float(o == p) for p in opponents] + [float(r[a]) - 10 for a in GK_VARIED] for o, r in rows],
+                          [float(r["xg_for"]) - float(r["goals_against"]) for _, r in rows])
+    return dict(zip(GK_VARIED, b[len(opponents):])), dict(zip(GK_VARIED, se[len(opponents):])), [r2]
+
+
 def fit(args):
     self_test()
     data = {}
@@ -314,23 +343,29 @@ def fit(args):
     if not data:
         raise FileNotFoundError(f"no profiles under {RESULTS}")
     opponents = list(data)
-    results = {o: fit_parts(data, [o]) for o in opponents}
-    pooled, errors, fits = fit_parts(data, opponents)
+    gk = "reflexes" in next(iter(data.values()))[0]
+    parts, terms = (fit_gk, GK_VARIED) if gk else (fit_parts, TERMS)
+    results = {o: parts(data, [o]) for o in opponents}
+    pooled, errors, fits = parts(data, opponents)
     weights = folder / "weights.csv"
     with weights.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["attribute", "weight", "se", *(f"weight_{o}" for o in opponents), *(f"se_{o}" for o in opponents)])
-        for t in TERMS:
+        for t in terms:
             w.writerow([t, f"{pooled[t]:.5f}", f"{errors[t]:.5f}",
                         *(f"{results[o][0][t]:.5f}" for o in opponents), *(f"{results[o][1][t]:.5f}" for o in opponents)])
-    print(f"pooled: {sum(map(len, data.values()))} profiles; R² creation {fits[0]:.3f} (mostly the opponent intercepts), conversion {fits[1]:.3f}; "
-          + ", ".join(f"{o} {results[o][2][0]:.3f} and {results[o][2][1]:.3f} (n={len(data[o])})" for o in opponents))
+    if gk:
+        print(f"pooled: {sum(map(len, data.values()))} profiles; R² of xG for - goals against {fits[0]:.3f} (mostly the opponent intercepts); "
+              + ", ".join(f"{o} {results[o][2][0]:.3f} (n={len(data[o])})" for o in opponents))
+    else:
+        print(f"pooled: {sum(map(len, data.values()))} profiles; R² creation {fits[0]:.3f} (mostly the opponent intercepts), conversion {fits[1]:.3f}; "
+              + ", ".join(f"{o} {results[o][2][0]:.3f} and {results[o][2][1]:.3f} (n={len(data[o])})" for o in opponents))
     print(f"{'term':<22} {'per pt':>8} {'±95%':>7} {'5→20':>7}  " + " ".join(f"{o[:10]:>10}" for o in opponents))
-    for t in sorted(TERMS, key=lambda t: -pooled[t]):
+    for t in sorted(terms, key=lambda t: -pooled[t]):
         span = "" if "*" in t else f"{15 * pooled[t]:+.3f}"
         print(f"{t:<22} {pooled[t]:+8.4f} {1.96 * errors[t]:7.4f} {span:>7}  " + " ".join(f"{results[o][0][t]:+10.4f}" for o in opponents))
     print(f"weights written to {weights}")
-    if any("+" in r["slot"] for rows in data.values() for r in rows):
+    if gk or any("+" in r["slot"] for rows in data.values() for r in rows):
         return  # the own-goals fit below is for a forward
     rows = [(o, {a: float(r[a]) for a in VARIED}, float(r["goals"])) for o in opponents for r in data[o]]
     bases, b, se = fit_log([o for o, _, _ in rows], [[term(shown, t) for t in GOAL_TERMS] for _, shown, _ in rows], [g for *_, g in rows])
@@ -370,6 +405,8 @@ def main():
     d.add_argument("--range", type=int, nargs=2, default=(5, 20), metavar=("LOW", "HIGH"), help="shown range of each varied attribute")
     d.add_argument("--label", help="results subfolder instead of the opponent's name, e.g. top-13/Woking (fit reads only */profiles.csv)")
     d.add_argument("--keep-build", action="store_true", help="for an old fixture.json copied into the folder: the save has moved on")
+    d.add_argument("--role", choices=("outfield", "gk"), default="outfield",
+                   help="gk: vary GK_VARIED instead of VARIED and record GK_STATS; fit then uses xG for - goals against")
     sub.add_parser("fit").add_argument("--label", help="fit the */profiles.csv under this results subfolder, e.g. dm-support")
     s = sub.add_parser("score")
     s.add_argument("ids", nargs="+", type=int, help="person unique IDs")
