@@ -1,0 +1,76 @@
+// Logs the watched match's session traffic, to see what a pause toggle sends when the viewer has
+// paused itself at a shout with a future tick.
+// Ring tlLog: +0 dword count (all entries ever; slot = count & 0x7FF), entries from +0x10 of
+// {dword kind, dword value}:
+//   1 = message from the viewer: value = type (sub_1412CCA10, [rdx+0x20])
+//   2 = apply_changes_and_broadcast: value = tick (edx)
+//   3 = message to the viewer: value = type (sub_1412C7640, r8d)
+// rax, r10 and r11 are free at a function's entry.
+[ENABLE]
+alloc(tlLog,16400,fm.exe+12CCA10)
+alloc(tlCaveMsg,96,fm.exe+12CCA10)
+alloc(tlCaveApply,96,fm.exe+12D0EE0)
+alloc(tlCaveOut,96,fm.exe+12C7640)
+registersymbol(tlLog)
+
+tlCaveMsg:
+  mov r10d,[rdx+20]
+  mov eax,1
+  lock xadd [tlLog],eax
+  and eax,7FF
+  lea r11,[tlLog+10]
+  mov dword ptr [r11+rax*8],1
+  mov [r11+rax*8+4],r10d
+  push r14
+  push rsi
+  push rdi
+  push rbp
+  push rbx
+  jmp fm.exe+12CCA16
+
+tlCaveApply:
+  mov eax,1
+  lock xadd [tlLog],eax
+  and eax,7FF
+  lea r11,[tlLog+10]
+  mov dword ptr [r11+rax*8],2
+  mov [r11+rax*8+4],edx
+  push r15
+  push r14
+  push r13
+  jmp fm.exe+12D0EE6
+
+tlCaveOut:
+  mov eax,1
+  lock xadd [tlLog],eax
+  and eax,7FF
+  lea r11,[tlLog+10]
+  mov dword ptr [r11+rax*8],3
+  mov [r11+rax*8+4],r8d
+  push r14
+  push rsi
+  push rdi
+  push rbx
+  jmp fm.exe+12C7645
+
+fm.exe+12CCA10:
+  jmp tlCaveMsg
+  nop
+fm.exe+12D0EE0:
+  jmp tlCaveApply
+  nop
+fm.exe+12C7640:
+  jmp tlCaveOut
+
+[DISABLE]
+fm.exe+12CCA10:
+  db 41 56 56 57 55 53
+fm.exe+12D0EE0:
+  db 41 57 41 56 41 55
+fm.exe+12C7640:
+  db 41 56 56 57 53
+unregistersymbol(tlLog)
+dealloc(tlCaveMsg)
+dealloc(tlCaveApply)
+dealloc(tlCaveOut)
+dealloc(tlLog)

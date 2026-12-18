@@ -1,0 +1,62 @@
+// One-shot test: does the watched match apply a shout at a future tick written into the record?
+// Hooks the GAME_MATCH__serialize call in MATCH_SESSION__apply_changes_and_broadcast (fm.exe+12D10B3).
+// The first shout (type 17) queued in an apply (its tick +8 equals the apply's tick, which the
+// function keeps at [rsp+24]) moves 480 ticks (2 match minutes) later in the scratch match, so the
+// record broadcast to the viewer carries it at that tick. An earlier version took "the last change
+// is a shout" and moved an already-applied shout during an apply that queued nothing.
+// fsTarget = the call's current target (the trainer's recorder relay when its DLL is loaded, else
+// GAME_MATCH__serialize 141AC76A0): read it before enabling. fsLog: +0 done flag, +4 old tick,
+// +8 new tick, +10 change.
+[ENABLE]
+alloc(fsCave,256,fm.exe+12D10B3)
+label(fsLog)
+label(fsTarget)
+label(fsNext)
+label(fsSkip)
+registersymbol(fsLog)
+
+fsCave:
+  push rax
+  push rdx
+  push rsi
+  cmp byte ptr [fsLog],0
+  jne fsSkip
+  mov rsi,[rcx+750]
+fsNext:
+  cmp rsi,[rcx+758]
+  jae fsSkip
+  mov rax,[rsi]
+  add rsi,8
+  test rax,rax
+  je fsNext
+  cmp byte ptr [rax+D],11
+  jne fsNext
+  mov edx,[rax+8]
+  cmp edx,[rsp+44]          // the apply's tick: its [rsp+24], past 3 pushes and our return address
+  jne fsNext
+  mov [fsLog+4],edx
+  add edx,1E0
+  mov [rax+8],edx
+  mov [fsLog+8],edx
+  mov [fsLog+10],rax
+  mov byte ptr [fsLog],1
+fsSkip:
+  pop rsi
+  pop rdx
+  pop rax
+  jmp qword ptr [fsTarget]
+
+align 8
+fsTarget:
+  dq 13FFF0000
+fsLog:
+  dq 0 0 0
+
+fm.exe+12D10B3:
+  call fsCave
+
+[DISABLE]
+fm.exe+12D10B3:
+  call 13FFF0000
+unregistersymbol(fsLog)
+dealloc(fsCave)

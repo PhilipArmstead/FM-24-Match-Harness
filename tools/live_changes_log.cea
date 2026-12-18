@@ -1,0 +1,219 @@
+{ Cheat Engine auto-assemble: log in-match change queueing (live-match outcome finder, checks 1-4).
+  Hooks the entries of MATCH_SESSION__apply_changes_and_broadcast (tag 1), MATCH_SESSION__queue_client_changes
+  (tag 2) and GAME_MATCH__queue_tactic_changes (tag 3). Each stub steals the 6-byte prologue
+  (push r15 / push r14 / push r13) and jumps back to +6. The match viewer's step function sub_14127CB70
+  (viewer, target tick; no log entry) stores the viewer's match (viewer+448), the viewer (+28) and the target
+  tick (+30); its prologue is 6 bytes (5 pushes). MATCH_CLIENT__tick_watched doesn't run with highlights on.
+  The session's own match (+64) stays at clock 0 all match: the visible match is a different object.
+  mlLog+00 dword entries written; +08 last session; +10 last session match; +18 last client;
+  +20 visible (viewer) match; +28 viewer; +30 dword viewer target tick.
+  Entries (0x40 bytes) from mlLog+40, 4096-entry ring. All: +00 tag, +04 tick argument, +08 rcx, +30 rdtsc.
+  tag 1: +10 visible match clock  +18 first client's stop record [+C0] (tick, ?)  +20 record [+C8] (kind byte +0)
+         +28 first client's pending bytes  +38 session server-list (+256) bytes
+  tag 2: +10 visible match clock  +18 last change qword [+8] (tick dword, then bytes +12..+15: +13 type,
+         +14 side)  +20 last change vtable  +28 client record [+C0]  +38 record [+C8]
+  tag 3: +10 match clock  +18 list bytes  +20 first change qword [+8]  +28 first change vtable
+         +38 last change qword [+8]
+  Through the MCP, run the body without [ENABLE]/[DISABLE]. }
+
+[ENABLE]
+alloc(mlCode,$4096,"fm.exe"+12D0EE0)
+alloc(mlLog,$266240,"fm.exe"+12D0EE0)
+label(mlSlot)
+label(mlA)
+label(mlA1)
+label(mlA2)
+label(mlB)
+label(mlB0)
+label(mlB1)
+label(mlC)
+label(mlC1)
+label(mlC2)
+label(mlD)
+registersymbol(mlLog)
+
+mlCode:
+mlSlot:
+  push rdx
+  mov eax,1
+  lock xadd dword ptr [mlLog],eax
+  and eax,FFF
+  shl eax,6
+  lea r10,[mlLog+40]
+  add r10,rax
+  xor eax,eax
+  mov [r10+08],rax
+  mov [r10+10],rax
+  mov [r10+18],rax
+  mov [r10+20],rax
+  mov [r10+28],rax
+  mov [r10+38],rax
+  rdtsc
+  shl rdx,20
+  or rax,rdx
+  mov [r10+30],rax
+  pop rdx
+  ret
+
+mlA:
+  push rax
+  push r10
+  push r11
+  pushfq
+  mov [mlLog+08],rcx
+  call mlSlot
+  mov dword ptr [r10],1
+  mov [r10+04],edx
+  mov [r10+08],rcx
+  mov rax,[rcx+40]
+  mov [mlLog+10],rax
+  mov rax,[mlLog+20]
+  test rax,rax
+  je mlA1
+  mov eax,[rax+9E8]
+  mov [r10+10],rax
+mlA1:
+  mov r11,[rcx+28]
+  cmp r11,[rcx+30]
+  je mlA2
+  mov r11,[r11]
+  mov rax,[r11+C0]
+  mov [r10+18],rax
+  mov rax,[r11+C8]
+  mov [r10+20],rax
+  mov rax,[r11+E8]
+  sub rax,[r11+E0]
+  mov [r10+28],rax
+mlA2:
+  mov rax,[rcx+108]
+  sub rax,[rcx+100]
+  mov [r10+38],rax
+  popfq
+  pop r11
+  pop r10
+  pop rax
+  push r15
+  push r14
+  push r13
+  jmp fm.exe+12D0EE6
+
+mlB:
+  push rax
+  push r10
+  push r11
+  pushfq
+  mov [mlLog+18],rcx
+  call mlSlot
+  mov dword ptr [r10],2
+  mov [r10+04],r8d
+  mov [r10+08],rcx
+  mov rax,[mlLog+20]
+  test rax,rax
+  je mlB0
+  mov eax,[rax+9E8]
+  mov [r10+10],rax
+mlB0:
+  mov rax,[rcx+E8]
+  cmp rax,[rcx+E0]
+  je mlB1
+  mov rax,[rax-08]
+  mov r11,[rax]
+  mov [r10+20],r11
+  mov r11,[rax+08]
+  mov [r10+18],r11
+mlB1:
+  mov rax,[rcx+C0]
+  mov [r10+28],rax
+  mov rax,[rcx+C8]
+  mov [r10+38],rax
+  popfq
+  pop r11
+  pop r10
+  pop rax
+  push r15
+  push r14
+  push r13
+  jmp fm.exe+12C99F6
+
+mlC:
+  push rax
+  push r10
+  push r11
+  pushfq
+  call mlSlot
+  mov dword ptr [r10],3
+  mov [r10+04],r8d
+  mov [r10+08],rcx
+  test rcx,rcx
+  je mlC1
+  mov eax,[rcx+9E8]
+  mov [r10+10],rax
+mlC1:
+  mov rax,[rdx+08]
+  sub rax,[rdx]
+  mov [r10+18],rax
+  mov rax,[rdx]
+  cmp rax,[rdx+08]
+  je mlC2
+  mov r11,[rax]
+  mov r11,[r11+08]
+  mov [r10+20],r11
+  mov r11,[rax]
+  mov r11,[r11]
+  mov [r10+28],r11
+  mov r11,[rdx+08]
+  mov r11,[r11-08]
+  mov r11,[r11+08]
+  mov [r10+38],r11
+mlC2:
+  popfq
+  pop r11
+  pop r10
+  pop rax
+  push r15
+  push r14
+  push r13
+  jmp fm.exe+1ACC2D6
+
+mlD:
+  push rax
+  mov rax,[rcx+1C0]
+  mov [mlLog+20],rax
+  mov [mlLog+28],rcx
+  mov [mlLog+30],edx
+  pop rax
+  push r14
+  push rsi
+  push rdi
+  push rbp
+  push rbx
+  jmp fm.exe+127CB76
+
+fm.exe+12D0EE0:
+  jmp mlA
+  nop
+
+fm.exe+12C99F0:
+  jmp mlB
+  nop
+
+fm.exe+1ACC2D0:
+  jmp mlC
+  nop
+
+fm.exe+127CB70:
+  jmp mlD
+  nop
+
+[DISABLE]
+fm.exe+12D0EE0:
+  db 41 57 41 56 41 55
+fm.exe+12C99F0:
+  db 41 57 41 56 41 55
+fm.exe+1ACC2D0:
+  db 41 57 41 56 41 55
+fm.exe+127CB70:
+  db 41 56 56 57 55 53
+unregistersymbol(mlLog)
+dealloc(mlCode)
+dealloc(mlLog)
