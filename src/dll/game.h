@@ -59,6 +59,7 @@ enum GameFunction {
 	// (sub_1449A74B0). The game's setter, sub_143906010, calls it and then trains a week at once.
 	RVA_POSITION_TRAINING_SET = 0x49A74B0,
 	RVA_POOL_ALLOCATE = 0x18FEF20, // (pool, bytes): what the setter makes a missing list with
+	RVA_POSITION_TRAINING_ALLOCATE = 0x1900390, // (pool): what the setter makes an entry with
 	// GAME_ACTUAL_PLAYER's vtable slot 664 (sub_144B62B30): brings a player's sharpness, fatigue and
 	// condition up to the game's date from PLAYER_FITNESS_DATE (knowledge-base section 21).
 	RVA_PLAYER_FITNESS_UPDATE = 0x4B62B30,
@@ -124,7 +125,8 @@ enum GameData {
 	RVA_POSITION_CODE_BITS = 0x5C8081C,
 	RVA_ROLE_CODE_BITS = 0x5A13F28,
 	RVA_DUTY_CODE_BITS = 0x5C80958,
-	RVA_POSITION_TRAINING_POOL = 0x63634E8, // [p]: the lists' pool; NULL until one is made
+	RVA_POSITION_TRAINING_POOL = 0x63634E8,    // [p]: the lists' pool; NULL until one is made
+	RVA_POSITION_TRAINING_ENTRIES = 0x642C058, // the entries' own pool, made with the first entry
 };
 
 // GAME_MATCH layout.
@@ -303,6 +305,7 @@ typedef char (*PositionTrainingSetFn)(
 	uint16_t zero
 );
 typedef uint8_t *(*PoolAllocateFn)(void *pool, size_t size);
+typedef uint8_t *(*EntryAllocateFn)(void *pool);
 // `flags` is 1 in the development routine's calls.
 typedef void (*PlayerFitnessUpdateFn)(uint8_t *manager, uint8_t *player, uint16_t flags);
 typedef void (*WeeklyTrainingFn)(

@@ -290,13 +290,15 @@ static void saveRoles(uint8_t *player, DevelopmentSnapshot *out) {
 	}
 }
 
-// Puts the list back as saved: its entries (the game only ever adds them, so the buffer can hold
-// them) and their bytes. Entries added since are dropped from it.
-// shortcut: dropped entries, and a list apply made, are leaked, not freed through their pools; free
-// them if long runs ever leave many.
+// Puts the list back as saved: its entries (the buffer never shrinks, so it can hold them) and
+// their bytes. Entries added since are dropped from it. The weekly training (sub_1449A65E0) frees
+// an entry whose progress runs out or whose position rating leaves its range: writing to that one's
+// old address would corrupt the pool, so it gets a new entry. shortcut: dropped entries, and a list
+// apply made, are leaked, not freed through their pools; free them if long runs ever leave many.
 static void restoreRoles(uint8_t *player, const DevelopmentSnapshot *snapshot) {
 	uint8_t *list = NULL;
 	uint8_t *begin = NULL;
+	uint8_t *liveEnd = NULL;
 	uint8_t *capacity = NULL;
 	if (!memory_readPointer(player, PLAYER_POSITION_TRAINING, &list) || !list) {
 		return;
@@ -307,16 +309,31 @@ static void restoreRoles(uint8_t *player, const DevelopmentSnapshot *snapshot) {
 	}
 	size_t count = snapshot->roleCount;
 	if (list != snapshot->roleList || count == SIZE_MAX || !memory_readPointer(list, 0, &begin) ||
-			!memory_readPointer(list, 16, &capacity) ||
+			!memory_readPointer(list, 8, &liveEnd) || !memory_readPointer(list, 16, &capacity) ||
 			(size_t)(capacity - begin) < count * sizeof(void *)) {
 		return;
 	}
-	memcpy(begin, snapshot->roleEntries, count * sizeof(void *));
-	uint8_t *end = begin + count * sizeof(void *);
-	memcpy(list + 8, &end, sizeof end);
+	uint8_t *entries[DEVELOPMENT_ROLE_ENTRY_LIMIT];
+	size_t restored = 0;
 	for (size_t i = 0; i < count; ++i) {
-		memcpy(snapshot->roleEntries[i], snapshot->roleBytes[i], POSITION_TRAINING_SIZE);
+		uint8_t *entry = NULL;
+		for (uint8_t *at = begin; at < liveEnd && entry != snapshot->roleEntries[i];
+			at += sizeof entry) {
+			memcpy(&entry, at, sizeof entry);
+		}
+		if (entry != snapshot->roleEntries[i]) {
+			entry = ((EntryAllocateFn)game_function(RVA_POSITION_TRAINING_ALLOCATE))(
+				game_address(RVA_POSITION_TRAINING_ENTRIES)
+			);
+		}
+		if (entry) {
+			memcpy(entry, snapshot->roleBytes[i], POSITION_TRAINING_SIZE);
+			entries[restored++] = entry;
+		}
 	}
+	memcpy(begin, entries, restored * sizeof(void *));
+	uint8_t *end = begin + restored * sizeof(void *);
+	memcpy(list + 8, &end, sizeof end);
 }
 
 static bool writeField(FILE *file, uint8_t *player, const Field *field, const char *heading);
