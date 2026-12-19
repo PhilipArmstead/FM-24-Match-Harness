@@ -5,6 +5,7 @@ Run with FM24 running and idle (any directory):
     python -I tools/player_score.py 29243422 AF
     python -I tools/player_score.py pearce.json AF      # a `fm24ctl get-player` file, offline
     python -I tools/player_score.py 67217524 DM
+    python -I tools/player_score.py 98040383 GK
 
 Prints:
 - goals/match: expected change in his team's goal difference per match against the
@@ -15,6 +16,9 @@ Prints:
 
 DM: Defensive Midfielder (support), linear, from results/role_weights/dm-support/ (KB "FM24
 Defensive Midfielder (support) — Attribute Weights").
+
+GK: Sweeper Keeper (defend), linear, from results/role_weights/gk-sk/weights-v4.csv (KB "FM24 Sweeper Keeper
+(defend) — Attribute Weights"). Its outcome is the team's xG minus the goals conceded.
 
 AF weights come from results/role_weights/ (KB "FM24 Advanced Forward — Attribute Weights"):
 per shown point, pooled over three opponents, fitted on team xG difference plus the
@@ -66,6 +70,19 @@ ROLES = {
         "crossing": 0.00043, "tackling": 0.00041, "marking": 0.00029, "technique": 0.00018, "finishing": -0.00009,
         "flair": -0.00022, "bravery": -0.00025, "off_the_ball": -0.00035, "vision": -0.00059, "heading": -0.00089,
         "aggression": -0.00139, "dirtiness": -0.00156,
+    },
+    # Sweeper Keeper (defend), Warrington "424 attacking", slot 0; 3,600 profiles x 20 seeds against Arsenal, Bayern and
+    # Leverkusen, then pulled towards PL 3.1 and FM27 by cross-validation (v3, results/role_weights/blend_roles.py).
+    # v4: v3 without its 10 negative weights, which were noise and cost the best keepers up to 0.046 goals/match.
+    # Checked on 24 real keepers (gk_players.py): all 194 clear pairs in order.
+    "GK": {
+        "agility": 0.03746, "reflexes": 0.03426, "acceleration": 0.01233, "aerial_reach": 0.01075,
+        "concentration": 0.00440, "determination": 0.00394, "pace": 0.00346, "handling": 0.00305,
+        "consistency": 0.00251, "command_of_area": 0.00231, "first_touch": 0.00118, "anticipation": 0.00092,
+        "decisions": 0.00083, "one_on_ones": 0.00081, "bravery": 0.00077, "aggression": 0.00066,
+        "work_rate": 0.00066, "teamwork": 0.00061, "technique": 0.00051, "throwing": 0.00039,
+        "passing": 0.00030, "weak_foot": 0.00021, "composure": 0.00016, "kicking": 0.00014,
+        "communication": 0.00014, "vision": 0.00005,
     },
 }
 
@@ -189,6 +206,10 @@ def self_test():
     dm = ROLES["DM"]
     assert abs(score(ten, dm)[0]) < 1e-12
     assert abs(score({**ten, "pace": 100}, dm)[0] - 10 * dm["pace"]) < 1e-12
+    gk = ROLES["GK"]
+    ten_gk = {**{a: 50 for a in gk}, "left_foot": 50, "right_foot": 100}
+    assert abs(score(ten_gk, gk)[0]) < 1e-12
+    assert abs(score({**ten_gk, "agility": 100}, gk)[0] - 10 * gk["agility"]) < 1e-12
 
 
 def main():

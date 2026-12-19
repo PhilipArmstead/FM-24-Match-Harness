@@ -7,12 +7,17 @@ Run from bin/ with the main save loaded and FM24 idle, after role_weights.py `de
     python -I ../tools/experiments/gk_players.py predict
     python -I ../tools/experiments/gk_players.py play --batches 12
     python -I ../tools/experiments/gk_players.py report
+    python -I ../tools/experiments/gk_players.py swap --batches 24
+
+--set new (before the mode) works on NEW_PLAYERS in gk-sk/new/ instead: keepers nobody had tested, chosen so
+that the formulas disagree. Their predictions include v3, and the incumbent's matches are taken from real/.
 
 candidates: scores every `get-player` file in results/role_weights/gk-sk/real/candidates (offline),
 to choose PLAYERS.
 
 predict: saves every formula's prediction for PLAYERS to real/predictions.csv, never rewritten:
 - gk_v1: the fitted weights (gk-sk/weights.csv, copied to real/weights-used.csv), linear in shown - 10;
+- v3: the two-part fit pulled towards the forum formulas (gk-sk/weights-v3.csv), on its own scale too;
 - key: FM24's own Sweeper Keeper (defend) lists, key 1 and preferable ½ (sub_1419CFC60);
 - pl31: PL 3.1 GK as the user gave it; pl31m: its match-only edit (the user's ST/DM rule);
 - fm27: FM27 GK weights, on the FM27 ST curves where one exists, a straight line otherwise;
@@ -28,6 +33,11 @@ interrupted run stays balanced; it resumes where it stopped.
 
 report: each keeper's measured gain (xG for - goals against, the opponents weighing the same)
 against every formula, judged on order first, then on size, as dm_players.py.
+
+swap: is what gk_v1 misses in Kobel inside the 36 varied attributes or outside them? Plays the incumbent
+with Kobel's 36, Kobel with the incumbent's 36, and each with the other's value of each further part in PARTS
+(real/swap.csv), on the seeds of `play`. `play`'s matches of the two unmodified keepers are reused, and their further
+batches go to swap.csv too. Then prints the gains and the effect of each part. Same resuming; --batches 0 only prints.
 """
 
 import argparse
@@ -44,7 +54,7 @@ import dm_players as dm
 import role_weights as rw
 
 FOLDER = rw.RESULTS / "gk-sk"
-REAL = FOLDER / "real"
+REAL = FOLDER / "real"  # main() switches REAL and PLAYERS for --set new
 OPPONENTS = ("Arsenal", "Bayern", "Leverkusen")
 SLOT = 0
 BATCH = 100
@@ -57,6 +67,13 @@ PLAYERS = {
     18026122: "Courtois", 29083750: "Pope",                                  # aerial giants: FM27 and PL 3.1 rate them higher
     29137376: "Harry Lewis", 28010402: "Foderingham",                        # CA and key disagree with gk_v1
     28060298: "Fitzsimons", 29085912: "Townsend",                            # lower level; Fitzsimons quick but not agile
+}
+# chosen 2026-12-19 from all 5,839 keepers of CA 65+ in the save: CA 115-155 (so what CA itself is worth stays out of it),
+# no newgens, and the set of 12 on which the formulas' predictions differ most after fitting a line
+NEW_PLAYERS = {
+    19270232: "Hugo Souza", 43094150: "Provedel", 67030171: "De Gea", 28108492: "Murić", 67156610: "Rubén Blanco",
+    25059073: "Markovič", 51016028: "Lajud", 75058374: "Ahumada", 14023026: "Andrada", 43206243: "Reinholds",
+    35017377: "Baumann", 45112057: "Osako",
 }
 
 # FM24's Sweeper Keeper (defend) lists (sub_1419CFC60, role bit 0x1000, defend duty 0x200000)
@@ -90,12 +107,13 @@ CURVES = {k: af.FM27[k][1] if k in af.FM27 else dm.LINE for k in FM27_GK}
 SCALED = ("key", "pl31", "pl31m", "fm27")
 
 
-def load_weights():
-    with (FOLDER / "weights.csv").open(encoding="utf-8", newline="") as f:
+def load_weights(name="weights.csv"):
+    with (FOLDER / name).open(encoding="utf-8", newline="") as f:
         return {r["attribute"]: float(r["weight"]) for r in csv.DictReader(f)}
 
 
-WEIGHTS = load_weights()
+WEIGHTS, WEIGHTS_V3 = load_weights(), load_weights("weights-v3.csv")
+FITTED = ("gk_v1", "v3")  # already in xG for - goals against
 
 
 def inputs(fields, prefix=""):
@@ -105,9 +123,10 @@ def inputs(fields, prefix=""):
 
 
 def raw_scores(q):
-    """{formula: raw score}; gk_v1 is in xG for - goals against per match vs an all-10 keeper."""
+    """{formula: raw score}; gk_v1 and v3 are in xG for - goals against per match vs an all-10 keeper."""
     return {
         "gk_v1": sum(w * (q[a] - 10) for a, w in WEIGHTS.items()),
+        "v3": sum(w * (q[a] - 10) for a, w in WEIGHTS_V3.items()),
         "key": sum(q[a] for a in KEY) + 0.5 * sum(q[a] for a in PREFERABLE),
         "pl31": eval(PL31_CODE, {}, dict(q)),
         "pl31m": eval(PL31M_CODE, {}, dict(q)),
@@ -161,7 +180,7 @@ def baseline_scores():
 
 
 def gains_of(s, base, scales):
-    return {"gk_v1": s["gk_v1"] - base["gk_v1"], **{f: scales[f][0] * (s[f] - base[f]) for f in SCALED}}
+    return {**{f: s[f] - base[f] for f in FITTED}, **{f: scales[f][0] * (s[f] - base[f]) for f in SCALED}}
 
 
 def candidates(_args):
@@ -175,10 +194,10 @@ def candidates(_args):
         q = inputs(data["fields"])
         rows.append((path.stem, data.get("source", ""), describe(q, data["fields"]), gains_of(raw_scores(q), base, scales)))
     print(f"{'uid':>11} {'name':<26} {'CA':>3} {'GK':>3} {'agi':>4} {'ref':>4} {'acc':>4} {'aer':>4} {'han':>4}  "
-          + " ".join(f"{f:>6}" for f in ("gk_v1", *SCALED)))
+          + " ".join(f"{f:>6}" for f in (*FITTED, *SCALED)))
     for uid, name, d, g in sorted(rows, key=lambda r: -r[3]["gk_v1"]):
         print(f"{uid:>11} {name[:26]:<26} {d['ca']:>3} {d['pos_gk']:>3} {d['agility']:>4.1f} {d['reflexes']:>4.1f} "
-              f"{d['acceleration']:>4.1f} {d['aerial_reach']:>4.1f} {d['handling']:>4.1f}  " + " ".join(f"{g[f]:+6.3f}" for f in ("gk_v1", *SCALED)))
+              f"{d['acceleration']:>4.1f} {d['aerial_reach']:>4.1f} {d['handling']:>4.1f}  " + " ".join(f"{g[f]:+6.3f}" for f in (*FITTED, *SCALED)))
 
 
 def predict(_args):
@@ -189,6 +208,7 @@ def predict(_args):
         raise SystemExit("fill in PLAYERS first")
     (REAL / "players").mkdir(parents=True, exist_ok=True)
     (REAL / "weights-used.csv").write_bytes((FOLDER / "weights.csv").read_bytes())
+    (REAL / "weights-v3-used.csv").write_bytes((FOLDER / "weights-v3.csv").read_bytes())
     scales = profile_scales()
     base, info = baseline_scores()
     for uid, name in PLAYERS.items():
@@ -244,6 +264,14 @@ def replay_profile():
     print("Arsenal profile 0: replay identical", flush=True)
 
 
+def set_rows():
+    """The matches of this set; for --set new, with the incumbent's from real/ (the same seeds and fixtures)."""
+    rows = af.rows_of(REAL / "matches.csv")
+    if REAL.name == "new":
+        rows += [r for name in ("matches.csv", "swap.csv") for r in af.rows_of(FOLDER / "real" / name) if r["uid"] == "0"]
+    return rows
+
+
 def play(args):
     if not PLAYERS:
         raise SystemExit("fill in PLAYERS first")
@@ -252,7 +280,7 @@ def play(args):
     replay_profile()
     fm24ctl = rw.find_fm24ctl()
     table = REAL / "matches.csv"
-    done = {(r["opponent"], r["uid"], int(r["batch"])) for r in af.rows_of(table)}
+    done = {(r["opponent"], r["uid"], int(r["batch"])) for r in set_rows()}
     variant = REAL / "variant.json"
     for batch, opponent, uid in itertools.product(range(args.batches), OPPONENTS, (None, *PLAYERS)):
         key = str(uid or 0)
@@ -275,15 +303,15 @@ def mean_se(rows, uid):
 
 
 def report(_args):
-    rows = af.rows_of(REAL / "matches.csv")
+    rows = set_rows()
     predicted = {r["uid"]: r for r in af.rows_of(REAL / "predictions.csv")}
     base, base_se = mean_se(rows, "0")
     gains, errors = {}, {}
     for uid in predicted:
         mean, se = mean_se(rows, uid)
         gains[uid], errors[uid] = mean - base, math.hypot(se, base_se)
-    models = ("gk_v1", *SCALED, "ca_gain")
-    print(f"{len({r['batch'] for r in rows})} batches of {BATCH} per opponent; gain over the {BASELINE_NAME} per match ±95%, "
+    models = [m for m in (*FITTED, *SCALED, "ca_gain") if m in next(iter(predicted.values()))]  # real/ was saved before v3
+    print(f"{len({r['batch'] for r in rows if r['uid'] != '0'})} batches of {BATCH} per opponent; gain over the {BASELINE_NAME} per match ±95%, "
           f"then each prediction (miss); CA: gain in CA")
     for uid in sorted(gains, key=lambda u: -gains[u]):
         p = predicted[uid]
@@ -301,7 +329,81 @@ def report(_args):
               f"  pairs {right}/{total}{size}  line RMS {on_line:.3f}")
 
 
+COPIED = [a for a in rw.GK_VARIED if a != "weak_foot"] + ["left_foot", "right_foot"]
+KOBEL = 98040383
+PARTS = {  # name: (ratings, other fields) he gets from the other keeper
+    "36": (COPIED, []),
+    "IM": (["important_matches"], []),
+    "body": ([], af.GROUPS["body"][0]),
+    "status": ([], af.GROUPS["status"][0]),
+}
+SWAPS = {f"{uid or 0}{part and '+' + part}": (uid, part) for part in ("", *PARTS) for uid in (None, KOBEL)}
+
+
+def swapped(fm24ctl, opponent, version):
+    uid, part = SWAPS[version]
+    fixture = af.load(make_fixture(fm24ctl, opponent, uid))
+    if part:
+        other = af.load(make_fixture(fm24ctl, opponent, KOBEL if uid is None else None))
+        ratings, names = PARTS[part]
+        theirs = rw.ratings_of(other, SLOT)
+        rw.ratings_of(fixture, SLOT).update({a: theirs[a] for a in ratings})
+        source, target = ({x["name"]: x for x in f["fields"] if "name" in x} for f in (other, fixture))
+        for name in names:
+            name = f"home.player[{SLOT}].{name}"
+            target[name].update(source[name])
+    return fixture
+
+
+def effects(cells):
+    """{part: (effect, se)} from {version: (mean, se)}: each part's effect is the mean of adding it to the incumbent
+    and taking it from Kobel; "together" is what the 36 and the rest gain only in combination."""
+    i, k = "0", str(KOBEL)
+
+    def contrast(scale, *signs):
+        return scale * sum(s * cells[v][0] for s, v in signs), scale * math.hypot(*(cells[v][1] for _, v in signs))
+
+    return {**{p: contrast(0.5, (1, f"{i}+{p}"), (-1, i), (1, k), (-1, f"{k}+{p}")) for p in PARTS},
+            "all but the 36": contrast(0.5, (1, k + "+36"), (-1, i), (1, k), (-1, i + "+36")),
+            "together": contrast(1, (1, k), (1, i), (-1, i + "+36"), (-1, k + "+36"))}
+
+
+def swap(args):
+    table = REAL / "swap.csv"
+    earlier = [r for r in af.rows_of(REAL / "matches.csv") if r["uid"] in SWAPS]
+    if args.batches:
+        replay_profile()
+        fm24ctl = rw.find_fm24ctl()
+        done = {(r["opponent"], r["uid"], int(r["batch"])) for r in (*earlier, *af.rows_of(table))}
+        variant = REAL / "swap-variant.json"
+        for batch, opponent, version in itertools.product(range(args.batches), OPPONENTS, SWAPS):
+            if (opponent, version, batch) in done:
+                continue
+            fixture = swapped(fm24ctl, opponent, version)
+            af.save(fixture, variant)
+            first = 2001 + batch * BATCH
+            row = rw.play(fm24ctl, variant, f"{first}-{first + BATCH - 1}", BATCH, rw.uid_of(fixture, SLOT), "--keep-build",
+                          stats=rw.GK_STATS)
+            af.append(table, {"opponent": opponent, "uid": version, "batch": batch, **row})
+            print(f"batch {batch} {opponent} {version}: {outcome(row):+.3f}", flush=True)
+        variant.unlink(missing_ok=True)
+    rows = earlier + af.rows_of(table)
+    cells = {v: mean_se(rows, v) for v in SWAPS}
+    print("gain over the incumbent per match ±95% (0: incumbent; +part: with the other's)")
+    for v, (mean, se) in cells.items():
+        if v != "0":
+            print(f"  {v:<12} {mean - cells['0'][0]:+.3f} ± {1.96 * math.hypot(se, cells['0'][1]):.3f}")
+    predicted = next(r for r in af.rows_of(REAL / "predictions.csv") if r["uid"] == str(KOBEL))["gk_v1"]
+    print(f"effect of each part ±95% (gk_v1 predicts {float(predicted):+.3f} for the 36)")
+    for name, (effect, se) in effects(cells).items():
+        print(f"  {name:<18} {effect:+.3f} ± {1.96 * se:.3f}")
+
+
 def self_test():
+    k = str(KOBEL)  # 36 worth 0.4, the rest 0.1, of which Important Matches 0.04
+    e = effects({v: (m, 0.1) for v, m in {"0": 0.0, k: 0.5, "0+36": 0.4, k + "+36": 0.1, "0+IM": 0.04, k + "+IM": 0.46,
+                                              "0+body": 0.1, k + "+body": 0.4, "0+status": 0.0, k + "+status": 0.5}.items()})
+    assert [round(v, 9) for v, _ in e.values()] == [0.4, 0.04, 0.1, 0.0, 0.1, 0.0] and abs(e["together"][1] - 0.2) < 1e-9
     ten = {a: 10.0 for a in (*rw.GK_VARIED, *FM27_GK, *KEY, *PREFERABLE, "professionalism", "ambition", "leadership", "temperament",
                              "loyalty", "off_the_ball", "important_matches", "injury_proneness", "pressure", "sportsmanship")}
     s = raw_scores(ten)
@@ -313,15 +415,22 @@ def self_test():
 
 
 def main():
+    global REAL, PLAYERS
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--set", choices=("real", "new"), default="real", help="the first 12 keepers, or NEW_PLAYERS (not for swap)")
     sub = parser.add_subparsers(dest="mode", required=True)
     sub.add_parser("candidates")
     sub.add_parser("predict")
     sub.add_parser("play").add_argument("--batches", type=int, default=12, help="per player and opponent, 100 matches each")
     sub.add_parser("report")
+    sub.add_parser("swap").add_argument("--batches", type=int, default=24, help="per version and opponent, 100 matches each")
     args = parser.parse_args()
+    if args.set == "new":
+        if args.mode == "swap":
+            parser.error("swap works on --set real only")
+        REAL, PLAYERS = FOLDER / "new", NEW_PLAYERS
     self_test()
-    {"candidates": candidates, "predict": predict, "play": play, "report": report}[args.mode](args)
+    {"candidates": candidates, "predict": predict, "play": play, "report": report, "swap": swap}[args.mode](args)
 
 
 if __name__ == "__main__":
