@@ -34,6 +34,16 @@ typedef struct PlayerSpans {
 	ValueSpan familiarity[FIXTURE_FAMILIARITY_CATEGORIES][2];
 } PlayerSpans;
 
+enum { MAX_FAMILIARITY_ROUTINES = 128, MAX_SET_PIECE_FAMILIARITY = 100 };
+
+// Where a side's set-piece familiarity is in the JSON: its routines' and its manager's.
+typedef struct SetPieceSpans {
+	ValueSpan routines[MAX_FAMILIARITY_ROUTINES];
+	size_t routineCount; // can exceed the array, which then can't be edited
+	ValueSpan manager;
+	FixtureNumber managerValue;
+} SetPieceSpans;
+
 // A player's familiarity categories as labels.c names them, in file order.
 static const char *const familiarityNames[FIXTURE_FAMILIARITY_CATEGORIES] = {
 	"mentality",
@@ -57,6 +67,7 @@ typedef struct Reader {
 	FixtureNumber fitness[14];
 	ValueSpan fitnessSpans[14];
 	PlayerSpans (*playerSpans)[FIXTURE_PLAYERS];
+	SetPieceSpans *setPieceSpans;
 	FixtureNumber previousU8; // the previous field's value, if it was a u8
 	char firstName[FIXTURE_TEXT];
 	bool noted; // the player block's "player" note named it, so its strings don't
@@ -138,6 +149,29 @@ static void setSection(Reader *reader, Section section) {
 	reader->noted = false;
 }
 
+// Notes where "manager.set_piece_familiarity" and each routine's familiarity are.
+static void setPieceField(Reader *reader, const ConfigField *field, const char *name) {
+	static const char prefix[] = "manager.tactic.set_pieces.";
+	FixtureNumber number = {0};
+	if (!reader->setPieceSpans || !scalar(field, CONFIG_U8, &number)) {
+		return;
+	}
+	SetPieceSpans *spans = &reader->setPieceSpans[reader->side];
+	ValueSpan span = {field->valueOffset, field->valueLength};
+	if (strcmp(name, "manager.set_piece_familiarity") == 0) {
+		spans->manager = span;
+		spans->managerValue = number;
+	} else if (strncmp(name, prefix, sizeof prefix - 1) == 0) {
+		const char *end = strrchr(name, ']');
+		if (end && strcmp(end, "].familiarity") == 0) {
+			if (spans->routineCount < MAX_FAMILIARITY_ROUTINES) {
+				spans->routines[spans->routineCount] = span;
+			}
+			++spans->routineCount;
+		}
+	}
+}
+
 static void teamField(Reader *reader, const ConfigField *field, const char *name) {
 	static const char planPrefix[] = "manager.tactic.plan[0].";
 	const size_t prefixLength = sizeof planPrefix - 1;
@@ -178,6 +212,8 @@ static void teamField(Reader *reader, const ConfigField *field, const char *name
 			(void)scalar(field, CONFIG_U32, &team->managerFlags);
 		} else if (strcmp(name, "player_count") == 0) {
 			(void)scalar(field, CONFIG_U8, &team->playerCount);
+		} else {
+			setPieceField(reader, field, name);
 		}
 	}
 }
@@ -777,11 +813,12 @@ static bool readData(
 	size_t length,
 	FixtureData *out,
 	PlayerSpans spans[2][FIXTURE_PLAYERS],
+	SetPieceSpans setPieces[2],
 	char *error,
 	size_t errorSize
 ) {
 	*out = (FixtureData){0};
-	Reader reader = {.out = out, .playerSpans = spans};
+	Reader reader = {.out = out, .playerSpans = spans, .setPieceSpans = setPieces};
 	ConfigVisitor visitor = {.context = &reader, .field = visitField, .source = visitSource};
 	if (!matchConfig_visit(json, length, &visitor, error, errorSize)) {
 		return false;
@@ -821,7 +858,7 @@ bool fixtureData_read(
 	char *error,
 	size_t errorSize
 ) {
-	return readData(json, length, out, NULL, error, errorSize);
+	return readData(json, length, out, NULL, NULL, error, errorSize);
 }
 
 bool fixtureData_hasPlayerEdits(const FixturePlayerEdits *edits) {
@@ -908,6 +945,32 @@ static bool addPlayerPatches(
 	return true;
 }
 
+// Sets every routine's familiarity to the maximum and, for an AI-managed side, raises its manager's
+// value, which the engine copies over the routines at kick-off. Exports from before these fields
+// were named have none, so nothing changes.
+static bool addSetPiecePatches(
+	const FixtureTeam *team,
+	const SetPieceSpans *spans,
+	PlayerPatch *patches,
+	size_t *count,
+	char *error,
+	size_t errorSize
+) {
+	if (spans->routineCount > MAX_FAMILIARITY_ROUTINES) {
+		(void)snprintf(error, errorSize, "%s has too many set-piece routines to edit.", team->name);
+		return false;
+	}
+	for (size_t i = 0; i < spans->routineCount; ++i) {
+		patches[(*count)++] = (PlayerPatch){spans->routines[i], MAX_SET_PIECE_FAMILIARITY};
+	}
+	bool aiManaged = team->managerFlags.known && (team->managerFlags.value & 0x14000);
+	if (aiManaged && spans->managerValue.known &&
+			spans->managerValue.value < MAX_SET_PIECE_FAMILIARITY) {
+		patches[(*count)++] = (PlayerPatch){spans->manager, MAX_SET_PIECE_FAMILIARITY};
+	}
+	return true;
+}
+
 // Copies the JSON to `out` with each patch's span replaced by its value. False when out of memory.
 static bool applyPlayerPatches(
 	const char *json,
@@ -942,17 +1005,22 @@ bool fixtureData_writePlayers(
 	struct {
 		FixtureData data;
 		PlayerSpans spans[2][FIXTURE_PLAYERS];
-		PlayerPatch patches[2 * FIXTURE_PLAYERS * (5 + 2 * FIXTURE_FAMILIARITY_CATEGORIES)];
+		SetPieceSpans setPieces[2];
+		PlayerPatch patches
+			[2 * (FIXTURE_PLAYERS * (5 + 2 * FIXTURE_FAMILIARITY_CATEGORIES) + MAX_FAMILIARITY_ROUTINES +
+						 1)];
 	} *work = calloc(1, sizeof *work);
 	if (!work) {
 		(void)snprintf(error, errorSize, "Out of memory editing players.");
 		return false;
 	}
-	bool ok = readData(json, length, &work->data, work->spans, error, errorSize);
+	bool ok = readData(json, length, &work->data, work->spans, work->setPieces, error, errorSize);
 	size_t count = 0;
 	for (unsigned side = 0; ok && edits && side < 2; ++side) {
+		unsigned sideFlags = 0;
 		for (unsigned i = 0; ok && i < FIXTURE_PLAYERS; ++i) {
 			unsigned flags = edits->players[side][i];
+			sideFlags |= flags;
 			ok = !flags || addPlayerPatches(
 											 &work->data.teams[side],
 											 &work->spans[side][i],
@@ -964,6 +1032,11 @@ bool fixtureData_writePlayers(
 											 error,
 											 errorSize
 										 );
+		}
+		if (ok && (sideFlags & FIXTURE_MAX_FAMILIARITY)) {
+			ok = addSetPiecePatches(
+				&work->data.teams[side], &work->setPieces[side], work->patches, &count, error, errorSize
+			);
 		}
 	}
 	if (ok && !applyPlayerPatches(json, length, work->patches, count, out)) {

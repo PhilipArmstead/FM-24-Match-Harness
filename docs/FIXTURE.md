@@ -388,12 +388,16 @@ tackling instruction.
 setting categories against their side's `plan[0]`, as a percentage. **Max
 familiarity** sets each category's first entry to the tactic's setting at
 10000, so the selected players show 100% (a category with no entries can't
-gain one, and keeps its floor). Saving or simulating writes these edits into
-the file, like the other player buttons. Position/role/duty isn't shown or
-changed. Exports from before these fields were named show `-` and can't be
-maximised: export the fixture again. If the new export still can't be
-maximised, please raise an issue and provide your fixture data to the
-maintainer.
+gain one, and keeps its floor). It also sets the side's
+[set-piece familiarity](#set-pieces-and-takers) to 100, whichever players are
+selected: every routine's and, for an AI-managed side, the manager's (unless
+it is already higher). The viewer doesn't show that, and exports from before
+protocol 1.1.61 don't name those fields, so there it is left alone. Saving or
+simulating writes these edits into the file, like the other player buttons.
+Position/role/duty isn't shown or changed. Exports from before the category
+fields were named show `-` and can't be maximised: export the fixture again.
+If the new export still can't be maximised, please raise an issue and provide
+your fixture data to the maintainer.
 
 **Position/role/duty** compares each entry's `key` with the player's slot in
 the formation. The `key` packs three signed codes: bits 0-5 the position,

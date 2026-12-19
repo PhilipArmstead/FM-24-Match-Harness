@@ -1265,9 +1265,9 @@ static void appendFamiliarity(ByteBuffer *text, unsigned player, unsigned p) {
 
 // A config whose home plan gives settings {16, 5, 10, 20, 10, 15, 5} (the game's, for this plan)
 // and whose home players 1 and 2 carry familiarityPlayers[0] and [1].
-static bool makeFamiliarityConfig(ByteBuffer *json) {
+static bool makeFamiliarityConfig(ByteBuffer *json, bool swapControl) {
 	ByteBuffer text = {0};
-	makeConfig(json, false, false, "familiarity", NULL);
+	makeConfig(json, false, swapControl, "familiarity", NULL);
 	bool ok = append(
 							&text,
 							"{\"name\":\"home.manager.tactic.plan[0].team_instructions[0]\",\"u32\":%u},"
@@ -1308,7 +1308,7 @@ TEST(reads_and_maximises_tactical_familiarity) {
 	ByteBuffer edited = {0};
 	FixtureData *data = malloc(sizeof *data);
 	char error[256] = "";
-	bool ok = data && makeFamiliarityConfig(&json) &&
+	bool ok = data && makeFamiliarityConfig(&json, false) &&
 						fixtureData_read(buffer_string(&json), json.length, data, error, sizeof error);
 	ASSERT_BOOL_EQ(ok, true);
 	if (!ok) {
@@ -1346,6 +1346,76 @@ TEST(reads_and_maximises_tactical_familiarity) {
 	buffer_free(&json);
 }
 
+// The set-piece fields both sides carry, before and after maximising.
+static bool insertSetPieces(ByteBuffer *json, const char *side, const unsigned values[3]) {
+	ByteBuffer text = {0};
+	char marker[64];
+	(void)snprintf(marker, sizeof marker, "{\"name\":\"%s.player_count\"", side);
+	bool ok = append(
+							&text,
+							"{\"name\":\"%s.manager.set_piece_familiarity\",\"u8\":%u},"
+							"{\"name\":\"%s.manager.tactic.set_pieces.corner_attack[0].familiarity\",\"u8\":%u},"
+							"{\"name\":\"%s.manager.tactic.set_pieces.corner_attack[1].familiarity\",\"u8\":%u},"
+							"{\"name\":\"%s.manager.tactic.set_pieces\",\"u8\":7},",
+							side,
+							values[0],
+							side,
+							values[1],
+							side,
+							values[2],
+							side
+						) &&
+						insertBefore(json, marker, &text);
+	buffer_free(&text);
+	return ok;
+}
+
+TEST(maximises_set_piece_familiarity_of_the_edited_side) {
+	static const struct {
+		bool aiHome;
+		unsigned flags;
+		unsigned before[3];
+		unsigned after[3];
+	} cases[] = {
+		{false, FIXTURE_MAX_FAMILIARITY, {75, 31, 0}, {75, 100, 100}}, // human: routines only
+		{true, FIXTURE_MAX_FAMILIARITY, {93, 0, 0}, {100, 100, 100}},	 // AI: the manager's too
+		{true, FIXTURE_MAX_FAMILIARITY, {115, 0, 0}, {115, 100, 100}}, // never lowered
+		{true, FIXTURE_MAX_HAPPINESS, {93, 0, 0}, {93, 0, 0}},
+	};
+	static const unsigned away[3] = {80, 12, 13};
+	for (size_t c = 0; c < sizeof cases / sizeof cases[0]; ++c) {
+		ByteBuffer json = {0}, expected = {0}, edited = {0}, wanted = {0};
+		char error[256] = "";
+		FixturePlayerEdits edits = {0};
+		edits.players[0][1] = (uint8_t)cases[c].flags;
+		// `expected` gets the player edits alone, then the set-piece values they should bring.
+		ByteBuffer plain = {0};
+		bool ok = makeFamiliarityConfig(&json, cases[c].aiHome) &&
+							makeFamiliarityConfig(&plain, cases[c].aiHome) &&
+							fixtureData_writePlayers(
+								buffer_string(&plain), plain.length, &edits, &wanted, error, sizeof error
+							) &&
+							buffer_append(&expected, wanted.data, wanted.length) &&
+							insertSetPieces(&json, "home", cases[c].before) && insertSetPieces(&json, "away", away) &&
+							insertSetPieces(&expected, "home", cases[c].after) &&
+							insertSetPieces(&expected, "away", away) &&
+							fixtureData_writePlayers(
+								buffer_string(&json), json.length, &edits, &edited, error, sizeof error
+							);
+		ASSERT_BOOL_EQ(ok, true);
+		ASSERT_BOOL_EQ(
+			ok && edited.length == expected.length &&
+				memcmp(edited.data, expected.data, edited.length) == 0,
+			true
+		);
+		buffer_free(&plain);
+		buffer_free(&wanted);
+		buffer_free(&edited);
+		buffer_free(&expected);
+		buffer_free(&json);
+	}
+}
+
 void registerFixtureDataTests(void) {
 	test_run("fixture data reads unlabelled configs", test_reads_unlabelled_config);
 	test_run("fixture data reads labelled configs", test_reads_labelled_config);
@@ -1359,6 +1429,10 @@ void registerFixtureDataTests(void) {
 	test_run(
 		"fixture data reads and maximises tactical familiarity",
 		test_reads_and_maximises_tactical_familiarity
+	);
+	test_run(
+		"fixture data maximises the edited side's set-piece familiarity",
+		test_maximises_set_piece_familiarity_of_the_edited_side
 	);
 	test_run("fixture data rejects invalid configs", test_rejects_invalid_configs);
 	test_run("fixture data encodes and visits config fields", test_encodes_and_visits_config_fields);

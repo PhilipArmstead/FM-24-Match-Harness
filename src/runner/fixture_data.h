@@ -83,6 +83,7 @@ typedef struct FixtureData {
 	FixtureTeam teams[2];
 } FixtureData;
 
+// FIXTURE_MAX_FAMILIARITY on any player also maximises their side's set-piece familiarity.
 enum { FIXTURE_MAX_HAPPINESS = 1, FIXTURE_MAX_CONDITION = 2, FIXTURE_MAX_FAMILIARITY = 4 };
 
 typedef struct FixturePlayerEdits {
