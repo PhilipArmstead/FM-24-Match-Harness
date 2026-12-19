@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ROLES = {
     # Advanced Forward (attack), Warrington "424 attacking", slot[9]; 1,800 profiles x 20 seeds
     # (role_weights.py fit). "a*b" is a product of (shown - 10): Heading pays more with the leap.
-    # "leap" is Jumping Reach counted as at least 10.
+    # "leap" is Jumping Reach counted as at least 10. Natural Fitness (fitted -0.00067 ± 0.0030) is left out.
     "AF": {
         "acceleration": 0.02325, "leap": 0.02132, "pace": 0.01721, "strength": 0.00716,
         "work_rate": 0.00534, "balance": 0.00485, "heading": 0.00438, "first_touch": 0.00405,
@@ -48,7 +48,7 @@ ROLES = {
         "flair": 0.00177, "bravery": 0.00148, "heading*leap": 0.00141, "weak_foot": 0.00138,
         "tackling": 0.00119, "aggression": 0.00113, "composure": 0.00110, "vision": 0.00087,
         "dirtiness": 0.00067, "long_shots": 0.00035, "teamwork": 0.00024, "passing": -0.00014,
-        "natural_fitness": -0.00067, "marking": -0.00087, "off_the_ball": -0.00101,
+        "marking": -0.00087, "off_the_ball": -0.00101,
         "decisions": -0.00173,
         # Finishing 5 vs 20, 24,000 matches: the mean of Haaland (0.0075) and Pearce (0.0039)
         "finishing": 0.0057,
@@ -170,7 +170,7 @@ def self_test():
     top = {a: (100 if v > 0 else 5) for a, v in w.items() if a not in ("weak_foot", "leap") and "*" not in a}
     top.update(jumping_reach=100, left_foot=100, right_foot=100 if w["weak_foot"] > 0 else 5)
     assert abs(score(top, w)[1] - 100) < 1e-9
-    ten = {a: 50 for a in w if a not in ("weak_foot", "leap") and "*" not in a}
+    ten = {a: 50 for a in (*w, *ROLES["DM"]) if a not in ("weak_foot", "leap") and "*" not in a}
     ten.update(jumping_reach=50, left_foot=50, right_foot=100)
     assert abs(score(ten, w)[0]) < 1e-9
     assert abs(own_goals(ten, "AF", True) - 0.609) < 1e-9
