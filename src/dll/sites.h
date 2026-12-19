@@ -156,6 +156,32 @@ enum TacticPart {
 	SITE_TACTIC_END = 0x1A89B23,   // and end: direct writes lie in between
 };
 
+// Set-piece routines. TACTIC_SET_PIECES__serialize (sub_141BA2390) writes an unused single routine
+// and then the list in use for each of the 10 types; these are its calls that write a list's
+// routines. Each routine class writes its familiarity (+21) last.
+enum SetPieceSite {
+	SITE_ROUTINE_CORNER_DEFEND = 0x1BA24DE,
+	SITE_ROUTINE_SHOOTING_FREE_KICK_DEFEND = 0x1BA2579,
+	SITE_ROUTINE_THROW_IN_DEFEND = 0x1BA261B,
+	SITE_ROUTINE_WIDE_FREE_KICK_DEFEND = 0x1BA2694,
+	SITE_ROUTINE_DEEP_FREE_KICK_DEFEND = 0x1BA26AB,
+	SITE_ROUTINE_SHOOTING_FREE_KICK_ATTACK = 0x1BA2739,
+	SITE_ROUTINE_THROW_IN_ATTACK = 0x1BA2750,
+	SITE_ROUTINE_DEEP_FREE_KICK_ATTACK = 0x1BA2767,
+	SITE_ROUTINE_CORNER_ATTACK = 0x1BA27AC,
+	SITE_ROUTINE_WIDE_FREE_KICK_ATTACK = 0x1BA27C6,
+	SITE_FAMILIARITY_CORNER_DEFEND = 0x1BBB36E,
+	SITE_FAMILIARITY_SHOOTING_FREE_KICK_DEFEND = 0x1BBD6AE,
+	SITE_FAMILIARITY_THROW_IN_DEFEND = 0x1BC432E,
+	SITE_FAMILIARITY_WIDE_FREE_KICK_DEFEND = 0x1BC0A4E,
+	SITE_FAMILIARITY_DEEP_FREE_KICK_DEFEND = 0x1BC2EEE,
+	SITE_FAMILIARITY_SHOOTING_FREE_KICK_ATTACK = 0x1BC9D3E,
+	SITE_FAMILIARITY_THROW_IN_ATTACK = 0x1BCB17E,
+	SITE_FAMILIARITY_DEEP_FREE_KICK_ATTACK = 0x1BD0B8E,
+	SITE_FAMILIARITY_CORNER_ATTACK = 0x1BC789E,
+	SITE_FAMILIARITY_WIDE_FREE_KICK_ATTACK = 0x1BCE6EE,
+};
+
 // Fields of a tactic plan (sub_141BFFCD0), found by changing one setting at a time in the game.
 // Position masks hold one bit per position code (labels.c) plus a side
 // bit (20 left, 21 right); role masks one bit per role ID plus a duty bit (21 defend, 22 support,

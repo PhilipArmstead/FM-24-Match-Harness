@@ -239,6 +239,36 @@ static const MemberName memberNames[] = {
 	{"MATCH_STAFF+0xa0", "potential_ability", FLAGS_NONE},
 };
 
+// The set-piece type of a routine, by the call that writes its list, and its familiarity's site.
+static const struct RoutineSite {
+	uint32_t caller;
+	uint32_t familiaritySite;
+	const char *name;
+} routineSites[] = {
+	{SITE_ROUTINE_CORNER_DEFEND, SITE_FAMILIARITY_CORNER_DEFEND, "corner_defend"},
+	{SITE_ROUTINE_SHOOTING_FREE_KICK_DEFEND,
+		SITE_FAMILIARITY_SHOOTING_FREE_KICK_DEFEND,
+		"shooting_free_kick_defend"},
+	{SITE_ROUTINE_WIDE_FREE_KICK_DEFEND,
+		SITE_FAMILIARITY_WIDE_FREE_KICK_DEFEND,
+		"wide_free_kick_defend"},
+	{SITE_ROUTINE_DEEP_FREE_KICK_DEFEND,
+		SITE_FAMILIARITY_DEEP_FREE_KICK_DEFEND,
+		"deep_free_kick_defend"},
+	{SITE_ROUTINE_THROW_IN_DEFEND, SITE_FAMILIARITY_THROW_IN_DEFEND, "throw_in_defend"},
+	{SITE_ROUTINE_CORNER_ATTACK, SITE_FAMILIARITY_CORNER_ATTACK, "corner_attack"},
+	{SITE_ROUTINE_SHOOTING_FREE_KICK_ATTACK,
+		SITE_FAMILIARITY_SHOOTING_FREE_KICK_ATTACK,
+		"shooting_free_kick_attack"},
+	{SITE_ROUTINE_WIDE_FREE_KICK_ATTACK,
+		SITE_FAMILIARITY_WIDE_FREE_KICK_ATTACK,
+		"wide_free_kick_attack"},
+	{SITE_ROUTINE_DEEP_FREE_KICK_ATTACK,
+		SITE_FAMILIARITY_DEEP_FREE_KICK_ATTACK,
+		"deep_free_kick_attack"},
+	{SITE_ROUTINE_THROW_IN_ATTACK, SITE_FAMILIARITY_THROW_IN_ATTACK, "throw_in_attack"},
+};
+
 // Weather and venue members (docs/FIXTURE.md#officials-venue-and-weather), matched against the
 // game's weather text and the stadium's FMRTE and in-game profiles in three saves.
 static const MemberName venueMemberNames[] = {
@@ -358,6 +388,9 @@ typedef struct Walk {
 	uint64_t slotRole[2][FORMATION_SLOTS];
 	bool slotKnown[2][FORMATION_SLOTS];
 	size_t siteRunStart;
+	const struct RoutineSite *routine; // the set-piece list last labelled, in routineBlock
+	int routineIndex;                  // routine within that list
+	char routineBlock[LABEL_LENGTH];
 	char block[LABEL_LENGTH];
 	char previousBlock[LABEL_LENGTH];
 } Walk;
@@ -395,6 +428,7 @@ static void labelMemberField(const Walk *walk, FieldLabel *label);
 static void labelPersonField(const Walk *walk, FieldLabel *label, const TraceRecord *record);
 static void labelOfficialField(const Walk *walk, FieldLabel *label, const TraceRecord *record);
 static void labelFocusField(const Walk *walk, size_t i, const TraceRecord *record);
+static void labelRoutineField(Walk *walk, size_t i, const TraceRecord *record);
 static void appendTacticPart(Walk *walk, size_t index, const TraceRecord *record);
 static bool memberOffset(const char *member, const char *prefix, unsigned *offset);
 static unsigned earlierWrites(const Walk *walk, size_t i);
@@ -941,6 +975,60 @@ static void labelFocusField(const Walk *walk, size_t i, const TraceRecord *recor
 	}
 }
 
+// Names the managers' set-piece familiarity: the byte kick-off copies to an AI-managed side's
+// routines, and each routine in use's own, numbered within its type's list. Other staff carry both
+// too, but the engine doesn't play them.
+static void labelRoutineField(Walk *walk, size_t i, const TraceRecord *record) {
+	const char *manager = strstr(walk->block, ".manager");
+	if (!manager) {
+		return;
+	}
+	FieldLabel *label = &walk->labels[i];
+	if (strcmp(manager, ".manager") == 0 && label->member &&
+			strcmp(label->member, "MATCH_STAFF+0x50") == 0) {
+		(void)snprintf(label->name, sizeof label->name, "%s.set_piece_familiarity", walk->block);
+		return;
+	}
+	const struct RoutineSite *routine = NULL;
+	for (size_t k = 0; k < sizeof routineSites / sizeof routineSites[0]; ++k) {
+		if (routineSites[k].familiaritySite == record->site) {
+			routine = &routineSites[k];
+			break;
+		}
+	}
+	if (!routine) {
+		return;
+	}
+	bool listed = false;
+	const char *path = walk->serialised->paths[record->path];
+	for (const char *token = path; *token && !listed;) {
+		char *end = NULL;
+		listed = strtoul(token, &end, 16) == routine->caller;
+		if (end == token) {
+			break;
+		}
+		token = *end == '>' ? end + 1 : end;
+	}
+	if (!listed) {
+		return;
+	}
+	bool sameList = walk->routine == routine && strcmp(walk->routineBlock, walk->block) == 0;
+	walk->routineIndex = sameList ? walk->routineIndex + 1 : 0;
+	walk->routine = routine;
+	memcpy(walk->routineBlock, walk->block, sizeof walk->routineBlock);
+	int length = snprintf(
+		label->name,
+		sizeof label->name,
+		"%s.%s[%d].familiarity",
+		walk->block,
+		routine->name,
+		walk->routineIndex
+	);
+	if (length < 0 || (size_t)length >= sizeof label->name) {
+		label->name[0] = 0;
+	}
+}
+
 // Extends the block label with ".tactic[.part]" if the record was written by the tactic
 // serialiser: one of its return addresses is on the record's call path, or it wrote it directly.
 static void appendTacticPart(Walk *walk, size_t index, const TraceRecord *record) {
@@ -1179,6 +1267,7 @@ static void labelRecord(Walk *walk, size_t i) {
 	labelPersonField(walk, label, record);
 	labelOfficialField(walk, label, record);
 	labelFocusField(walk, i, record);
+	labelRoutineField(walk, i, record);
 	if (record->site == SITE_STAFF_ATTRIBUTES && record->length == STAFF_ATTRIBUTE_COUNT) {
 		// The writer names each byte "<name>.<attribute>".
 		(void)snprintf(label->name, sizeof label->name, "%s.attributes", walk->block);

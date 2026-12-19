@@ -417,7 +417,8 @@ field meanings are in `docs/FIXTURE.md`.
   (`labelVenueField` in `src/dll/labels.c`, sites in `src/dll/sites.h`).
 - **Tactics:** each manager's tactic is under `<side>.manager.tactic`.
   It holds `takers`, the active `plan[0]` and a
-  second `plan[1]`, `set_pieces`, and `formation[i]`. A plan names
+  second `plan[1]`, `set_pieces` (with each routine's
+  `.corner_attack[0].familiarity` and so on), and `formation[i]`. A plan names
   `.mentality` (1-7), `.team_instructions[0..2]` and each formation slot's
   `.slot[i].position`, `.slot[i].role` (role bit plus a duty bit) and
   `.slot[i].player_instructions[role].bits[0..1]`.

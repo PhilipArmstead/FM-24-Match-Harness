@@ -1105,6 +1105,51 @@ TEST(labels_match_focus) {
 	free(labels);
 }
 
+TEST(labels_set_piece_familiarity) {
+	TraceRecord records[] = {
+		{.site = SITE_FAMILIARITY_CORNER_DEFEND, .path = 0}, // the unused single routine
+		{.site = SITE_FAMILIARITY_CORNER_DEFEND, .path = 1},
+		{.site = SITE_FAMILIARITY_CORNER_DEFEND, .path = 1},
+		{.site = SITE_FAMILIARITY_CORNER_ATTACK, .path = 2}, // through a .arch thunk
+		{.site = SITE_FAMILIARITY_CORNER_ATTACK, .path = 3}, // the other side starts again
+		{.site = 0x1A84524, .path = 4},                      // MATCH_STAFF+0x50
+		{.site = SITE_FAMILIARITY_CORNER_ATTACK, .path = 5}, // a backroom entry's isn't named
+	};
+	char *paths[] = {
+		"1ac77d5>1b6f34b>1ae9d5f>1a8974b>1ba240f",
+		"1ac77d5>1b6f34b>1ae9d5f>1a8974b>1ba24de",
+		"1ac77d5>1b6f34b>1ae9d5f>1a8974b>1ba27ac>11dd67d5",
+		"1ac77e8>1b6f34b>1ae9d5f>1a8974b>1ba27ac>11dd67d5",
+		"1ac77e8>1b6f34b>1ae992a",
+		"1ac77e8>1b6f51f>1ae9d5f>1a8974b>1ba27ac>11dd67d5",
+	};
+	Serialised serialised = {
+		.records = records,
+		.recordCount = sizeof records / sizeof records[0],
+		.paths = paths,
+		.pathCount = sizeof paths / sizeof paths[0],
+	};
+	PeopleIndex people = {0};
+	FieldLabel *labels = labels_compute(&serialised, &people);
+	ASSERT_BOOL_EQ(labels != NULL, true);
+	if (!labels) {
+		return;
+	}
+	static const char *const expected[] = {
+		"home.manager.tactic.set_pieces",
+		"home.manager.tactic.set_pieces.corner_defend[0].familiarity",
+		"home.manager.tactic.set_pieces.corner_defend[1].familiarity",
+		"home.manager.tactic.set_pieces.corner_attack[0].familiarity",
+		"away.manager.tactic.set_pieces.corner_attack[0].familiarity",
+		"away.manager.set_piece_familiarity",
+		"away.backroom[-1].tactic.set_pieces",
+	};
+	for (size_t i = 0; i < sizeof expected / sizeof expected[0]; ++i) {
+		ASSERT_BOOL_EQ(strcmp(labels[i].name, expected[i]) == 0, true);
+	}
+	free(labels);
+}
+
 TEST(labels_tactical_familiarity) {
 	TraceRecord records[] = {
 		{.site = SITE_PLAYER_FIRST},
@@ -1277,6 +1322,7 @@ void registerDllTests(void) {
 	test_run("DLL names weather, venue and attendance fields", test_labels_weather_and_venue_fields);
 	test_run("DLL names the officials' ratings", test_labels_official_ratings);
 	test_run("DLL names the managers' match focus", test_labels_match_focus);
+	test_run("DLL names set-piece routine familiarity", test_labels_set_piece_familiarity);
 	test_run("DLL names the players' tactical familiarity", test_labels_tactical_familiarity);
 	test_run("DLL only exports valid UTF-8 as JSON text", test_only_merges_valid_utf8_text);
 	test_run("DLL notes each player's starting slot", test_notes_each_players_starting_slot);

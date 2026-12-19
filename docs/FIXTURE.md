@@ -1163,7 +1163,23 @@ Which record belongs to which opponent isn't mapped yet.
 
 ## Set pieces and takers
 
-These are only partly mapped:
+**Set-piece familiarity** decides how often a player gets better
+Concentration, Anticipation and Marking rolls at a set piece (KB "FM24 Set
+Piece Coach"). Each routine in use has one:
+
+```json
+{"name": "home.manager.tactic.set_pieces.corner_attack[0].familiarity", "u8": 33},
+```
+
+- The types are `corner`, `shooting_free_kick`, `wide_free_kick`,
+  `deep_free_kick` and `throw_in`, each with `_attack` and `_defend`. `[n]` is
+  the routine within that type's list.
+- **Side you manage:** edit these, 0-100.
+- **AI-managed side:** edit `<side>.manager.set_piece_familiarity` instead (75
+  or more; the engine recomputes anything lower). It is copied to the routines
+  at kick-off, over any edit made there.
+
+The rest is only partly mapped:
 
 - `set_pieces`: each routine (corners, free kicks, throw-ins, ...) has a
   delivery target in its `fn_<address>+0x148` member and, where the routine
@@ -1172,7 +1188,18 @@ These are only partly mapped:
     centre.
   - Wide free kicks: 0 mixed, 1 short, 3 near post, 4 centre, 5 far post, 6
     best header.
-  - Which `fn_<address>` is which routine isn't recorded yet.
+  - Which routine each `fn_<address>` is:
+
+    | Type                 | Defending    | Attacking    |
+    |----------------------|--------------|--------------|
+    | `corner`             | `fn_1bbb140` | `fn_1bc5d10` |
+    | `shooting_free_kick` | `fn_1bbd480` | `fn_1bc9b10` |
+    | `wide_free_kick`     | `fn_1bc0820` | `fn_1bccb60` |
+    | `deep_free_kick`     | `fn_1bc2cc0` | `fn_1bd0960` |
+    | `throw_in`           | `fn_1bc4100` | `fn_1bcaf50` |
+
+    Each type is written twice: first a single routine that isn't used, then
+    the list in use.
   - Throw-ins in attack: `TACTIC_SET_PIECES+0x1`, 0 retain possession, 1 work
     the line.
 - `takers`: short lists of players first (the first list is the captains;
@@ -1254,10 +1281,12 @@ concentrating at the time.
   matter.
 - **Not tested yet:** how much a focus changes results.
 
-The field after the codes (`MATCH_STAFF+0x50` in a `--full` export) is set
-when the game builds the match, starting from 75 and, in some cases, adding a
-bonus from the manager's attributes. It was 75 for Aston Villa's manager and 90 for Barnsley's. Its
-meaning isn't known.
+The field after the codes, `<side>.manager.set_piece_familiarity`, is set when
+the game builds the match, starting from 75. For AI-managed sides it adds a
+bonus from the Current Ability and Set Pieces coaching of the club's set piece
+coach (or of the manager, if there is none). It was 75 for Aston Villa's
+manager and 90 for Barnsley's. The engine only uses it for AI-managed sides:
+see [Set pieces and takers](#set-pieces-and-takers).
 
 # Officials, venue and weather
 
