@@ -128,6 +128,7 @@ def load_weights():
 
 
 WEIGHTS = load_weights()
+FITTED = ("dm_v1",)  # already in goals per match; bpd_players.py replaces these and the other constants
 SCALED = ("key", "pl31", "fm27")
 POSTHOC = ("pl31m",)  # scored in `report` from the player files, after the predictions were saved
 
@@ -188,12 +189,12 @@ def candidates(_args):
         data = af.load(path)
         q = inputs(data["fields"])
         s = raw_scores(q)
-        gains = {"dm_v1": s["dm_v1"] - base["dm_v1"], **{f: scales[f][0] * (s[f] - base[f]) for f in SCALED}}
+        gains = {**{f: s[f] - base[f] for f in FITTED}, **{f: scales[f][0] * (s[f] - base[f]) for f in SCALED}}
         rows.append((path.stem, data.get("source", ""), describe(q, data["fields"]), gains))
     print(f"{'uid':>11} {'name':<26} {'CA':>3} {'DM':>3} {'pac':>4} {'acc':>4} {'jum':>4} {'def':>5}  {'dm_v1':>6} {'key':>6} {'pl31':>6} {'fm27':>6}")
-    for uid, name, d, g in sorted(rows, key=lambda r: -r[3]["dm_v1"]):
+    for uid, name, d, g in sorted(rows, key=lambda r: -r[3][FITTED[0]]):
         print(f"{uid:>11} {name[:26]:<26} {d['ca']:>3} {d['pos_dm']:>3} {d['pace']:>4.1f} {d['acceleration']:>4.1f} {d['jumping_reach']:>4.1f} {d['defending']:>5}  "
-              + " ".join(f"{g[f]:+6.3f}" for f in ("dm_v1", *SCALED)))
+              + " ".join(f"{g[f]:+6.3f}" for f in (*FITTED, *SCALED)))
 
 
 def predict(_args):
@@ -214,7 +215,7 @@ def predict(_args):
         q = inputs(data["fields"])
         s = raw_scores(q)
         af.append(path, {"uid": uid, "player": name, **describe(q, data["fields"]),
-                         "dm_v1": round(s["dm_v1"] - base["dm_v1"], 4),
+                         **{f: round(s[f] - base[f], 4) for f in FITTED},
                          **{f: round(scales[f][0] * (s[f] - base[f]), 4) for f in SCALED},
                          "ca_gain": describe(q, data["fields"])["ca"] - info["ca"],
                          **{f"raw_{f}": round(s[f], 4) for f in s}})
@@ -246,10 +247,10 @@ def make_fixture(fm24ctl, opponent, uid):
 
 
 def replay_profile():
-    """Replays design profile 0 against Woking and stops unless it repeats the stored row exactly."""
+    """Replays design profile 0 against the first opponent and stops unless it repeats the stored row exactly."""
     fm24ctl = rw.find_fm24ctl()
-    stored = next(r for r in af.rows_of(FOLDER / "Woking" / "profiles.csv") if r["profile"] == "0")
-    fixture = fixture_of("Woking")
+    stored = next(r for r in af.rows_of(FOLDER / OPPONENTS[0] / "profiles.csv") if r["profile"] == "0")
+    fixture = fixture_of(OPPONENTS[0])
     for k, slot in enumerate((SLOT, OTHER)):
         rw.apply_profile(rw.ratings_of(fixture, slot), rw.profile(k))
     variant = REAL / "replay.json"
@@ -259,8 +260,8 @@ def replay_profile():
     variant.unlink()
     changed = {k: (stored[k], str(v)) for k, v in row.items() if stored[k] != str(v)}
     if changed:
-        raise SystemExit(f"Woking profile 0: the replay differs from `design` (before, now): {changed}")
-    print("Woking profile 0: replay identical", flush=True)
+        raise SystemExit(f"{OPPONENTS[0]} profile 0: the replay differs from `design` (before, now): {changed}")
+    print(f"{OPPONENTS[0]} profile 0: replay identical", flush=True)
 
 
 def play(args):
@@ -311,7 +312,7 @@ def report(_args):
     for uid in predicted:
         mean, se = mean_se(rows, uid)
         gains[uid], errors[uid] = mean - base, math.hypot(se, base_se)
-    models = ("dm_v1", *SCALED, *POSTHOC, "ca_gain")
+    models = (*FITTED, *SCALED, *POSTHOC, "ca_gain")
     batches = len({r["batch"] for r in rows})
     print(f"{batches} batches of {BATCH} per opponent; gain over {BASELINE_NAME} per match ±95%, then each prediction (miss): "
           f"{', '.join(models[:-1])} ({', '.join(POSTHOC)} added after the matches); CA: gain in CA")

@@ -6,6 +6,7 @@ Run with FM24 running and idle (any directory):
     python -I tools/player_score.py pearce.json AF      # a `fm24ctl get-player` file, offline
     python -I tools/player_score.py 67217524 DM
     python -I tools/player_score.py 98040383 GK
+    python -I tools/player_score.py 48037822 DC
 
 Prints:
 - goals/match: expected change in his team's goal difference per match against the
@@ -19,6 +20,9 @@ Defensive Midfielder (support) — Attribute Weights").
 
 GK: Sweeper Keeper (defend), linear, from results/role_weights/gk-sk/weights-v4.csv (KB "FM24 Sweeper Keeper
 (defend) — Attribute Weights"). Its outcome is the team's xG minus the goals conceded.
+
+DC: Ball Playing Defender (defend) who goes up for corners, from results/role_weights/bpd-defend/weights-side-right.csv
+(KB "FM24 Ball Playing Defender (defend) — Attribute Weights").
 
 AF weights come from results/role_weights/ (KB "FM24 Advanced Forward — Attribute Weights"):
 per shown point, pooled over three opponents, fitted on team xG difference plus the
@@ -83,6 +87,21 @@ ROLES = {
         "work_rate": 0.00066, "teamwork": 0.00061, "technique": 0.00051, "throwing": 0.00039,
         "passing": 0.00030, "weak_foot": 0.00021, "composure": 0.00016, "kicking": 0.00014,
         "communication": 0.00014, "vision": 0.00005,
+    },
+    # Ball Playing Defender (defend), Warrington "424 attacking", both centre-back slots (1 and 3); 1,350 profile pairs x 20
+    # seeds (role_weights.py fit --label bpd-defend), pulled towards PL 3.1 and FM27 by cross-validation (bpd_players.py
+    # weights, weights-side-right.csv). Jumping Reach and Heading are those of the one who goes up for set pieces (the
+    # right one here); for the other they are worth less than half. Checked on 24 real centre-backs: all 189 clear pairs.
+    "DC": {
+        "leap": 0.02688, "pace": 0.01414, "acceleration": 0.01286, "dribbling": 0.00530, "balance": 0.00425,
+        "concentration": 0.00327, "anticipation": 0.00317, "strength": 0.00313, "work_rate": 0.00253,
+        "agility": 0.00232, "consistency": 0.00205, "tackling": 0.00180, "determination": 0.00169,
+        "heading*leap": 0.00165, "heading": 0.00159, "passing": 0.00132, "positioning": 0.00131,
+        "composure": 0.00129, "stamina": 0.00124, "aggression": 0.00113, "first_touch": 0.00090,
+        "bravery": 0.00073, "vision": 0.00068, "decisions": 0.00047, "technique": 0.00023,
+        "marking": 0.00019, "crossing": 0.00004, "long_shots": -0.00008, "finishing": -0.00013,
+        "teamwork": -0.00015, "flair": -0.00024, "dirtiness": -0.00032, "weak_foot": -0.00033,
+        "off_the_ball": -0.00040,
     },
 }
 
@@ -206,6 +225,10 @@ def self_test():
     dm = ROLES["DM"]
     assert abs(score(ten, dm)[0]) < 1e-12
     assert abs(score({**ten, "pace": 100}, dm)[0] - 10 * dm["pace"]) < 1e-12
+    dc = ROLES["DC"]
+    assert abs(score(ten, dc)[0]) < 1e-12
+    assert abs(score(header, dc)[0] - 10 * (dc["heading"] + dc["leap"]) - 100 * dc["heading*leap"]) < 1e-9
+    assert score({**ten, "jumping_reach": 5}, dc)[0] == score(ten, dc)[0]
     gk = ROLES["GK"]
     ten_gk = {**{a: 50 for a in gk}, "left_foot": 50, "right_foot": 100}
     assert abs(score(ten_gk, gk)[0]) < 1e-12
