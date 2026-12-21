@@ -7,6 +7,7 @@ Run with FM24 running and idle (any directory):
     python -I tools/player_score.py 67217524 DM
     python -I tools/player_score.py 98040383 GK
     python -I tools/player_score.py 48037822 DC
+    python -I tools/player_score.py 28108035 FB
 
 Prints:
 - goals/match: expected change in his team's goal difference per match against the
@@ -23,6 +24,9 @@ GK: Sweeper Keeper (defend), linear, from results/role_weights/gk-sk/weights-v4.
 
 DC: Ball Playing Defender (defend) who goes up for corners, from results/role_weights/bpd-defend/weights-side-right.csv
 (KB "FM24 Ball Playing Defender (defend) — Attribute Weights").
+
+FB: Full-Back (attack), left or right, from results/role_weights/fb-attack/weights-positive.csv (KB "FM24 Full-Back
+(Attack) — Attribute Weights").
 
 AF weights come from results/role_weights/ (KB "FM24 Advanced Forward — Attribute Weights"):
 per shown point, pooled over three opponents, fitted on team xG difference plus the
@@ -102,6 +106,16 @@ ROLES = {
         "marking": 0.00019, "crossing": 0.00004, "long_shots": -0.00008, "finishing": -0.00013,
         "teamwork": -0.00015, "flair": -0.00024, "dirtiness": -0.00032, "weak_foot": -0.00033,
         "off_the_ball": -0.00040,
+    },
+    # Full-Back (attack), slots 4 and 8 (the same weights for both sides); `positive` in results/role_weights/fb-attack/
+    # (blend without its small negative weights, which made the real right-backs come out about 0.07 too low).
+    "FB": {
+        "pace": 0.03107, "acceleration": 0.02468, "leap": 0.01185, "stamina": 0.00753, "dribbling": 0.00685,
+        "agility": 0.00596, "determination": 0.00461, "work_rate": 0.00399, "anticipation": 0.00371,
+        "concentration": 0.00342, "balance": 0.00303, "consistency": 0.00283, "strength": 0.00252,
+        "long_shots": 0.00217, "finishing": 0.00215, "heading": 0.00192, "decisions": 0.00182, "crossing": 0.00154,
+        "marking": 0.00140, "first_touch": 0.00122, "positioning": 0.00117, "aggression": 0.00067,
+        "long_throws": 0.00049, "passing": 0.00033, "tackling": 0.00012, "teamwork": 0.00009,
     },
 }
 
@@ -206,7 +220,7 @@ def self_test():
     top = {a: (100 if v > 0 else 5) for a, v in w.items() if a not in ("weak_foot", "leap") and "*" not in a}
     top.update(jumping_reach=100, left_foot=100, right_foot=100 if w["weak_foot"] > 0 else 5)
     assert abs(score(top, w)[1] - 100) < 1e-9
-    ten = {a: 50 for a in (*w, *ROLES["DM"]) if a not in ("weak_foot", "leap") and "*" not in a}
+    ten = {a: 50 for a in (*w, *ROLES["DM"], *ROLES["FB"]) if a not in ("weak_foot", "leap") and "*" not in a}
     ten.update(jumping_reach=50, left_foot=50, right_foot=100)
     assert abs(score(ten, w)[0]) < 1e-9
     assert abs(own_goals(ten, "AF", True) - 0.609) < 1e-9
@@ -229,6 +243,10 @@ def self_test():
     assert abs(score(ten, dc)[0]) < 1e-12
     assert abs(score(header, dc)[0] - 10 * (dc["heading"] + dc["leap"]) - 100 * dc["heading*leap"]) < 1e-9
     assert score({**ten, "jumping_reach": 5}, dc)[0] == score(ten, dc)[0]
+    fbw = ROLES["FB"]
+    assert abs(score(ten, fbw)[0]) < 1e-12 and min(fbw.values()) >= 0
+    assert abs(score({**ten, "long_throws": 100}, fbw)[0] - 10 * fbw["long_throws"]) < 1e-12
+    assert score({**ten, "jumping_reach": 5}, fbw)[0] == score(ten, fbw)[0]
     gk = ROLES["GK"]
     ten_gk = {**{a: 50 for a in gk}, "left_foot": 50, "right_foot": 100}
     assert abs(score(ten_gk, gk)[0]) < 1e-12

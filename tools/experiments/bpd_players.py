@@ -40,6 +40,7 @@ import dm_players as dm
 import role_weights as rw
 
 FOLDER = rw.RESULTS / "bpd-defend"
+NAME = "centre-back"  # fb_players.py replaces this and the other constants
 SIDES = {"right": (1, 3), "left": (3, 1)}  # (the player's slot, the other centre-back's)
 SET = "real"  # main() switches it, and SIDES, for --set new
 FITTED = ("fit", "blend", "positive", "side")
@@ -118,7 +119,7 @@ def configure(which="right"):
     WEIGHTS.update({f: read_weights(f) for f in ("fit", "blend", "positive", "side-right", "side-left")})
     players = FOLDER / SET / "players.json"
     for name, value in {
-        "FOLDER": FOLDER, "REAL": FOLDER / SET / which, "SLOT": SIDES[which][0], "OTHER": SIDES[which][1], "BASELINE_NAME": f"{which} centre-back",
+        "FOLDER": FOLDER, "REAL": FOLDER / SET / which, "SLOT": SIDES[which][0], "OTHER": SIDES[which][1], "BASELINE_NAME": f"{which} {NAME}",
         "OPPONENTS": tuple(sorted(p.parent.name for p in FOLDER.glob("*/profiles.csv"))),
         "PLAYERS": {int(u): n for u, n in json.loads(players.read_text(encoding="utf-8")).items()} if players.is_file() else {},
         "KEY": KEY, "PREFERABLE": PREFERABLE, "FITTED": FITTED, "SCALED": ("key", "pl31", "pl31m", "fm27", "fm27_line"), "POSTHOC": (),
@@ -205,7 +206,7 @@ def report(args):
     gains, predicted, variance = {}, {}, {}
     for which in SIDES:
         configure(which)
-        print(f"== {which} centre-back ==")
+        print(f"== {which} {NAME} ==")
         dm.report(args)
         rows = af.rows_of(dm.REAL / "matches.csv")
         base, base_se = dm.mean_se(rows, "0")
