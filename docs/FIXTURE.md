@@ -425,8 +425,9 @@ These were checked against the game's panel for two Aston Villa players, and
 by changing one player's amounts in a running game and comparing the bars.
 In the game, the familiarity lives in a separate object the player record
 points to (`+0x100`); the file holds the copy taken when the match is built
-(`MATCH_PLAYER_DATA+0x190`). **Whether the match engine reads it hasn't been
-tested.**
+(`MATCH_PLAYER_DATA+0x190`). The match engine reads it: setting the starters'
+position/role/duty amounts, or their setting amounts, from 10000 to 0 changed
+20 of 20 matches. How much it is worth hasn't been measured.
 
 # Values copied from the game's database
 
@@ -1106,8 +1107,13 @@ Each slot has a list of instruction sets, one per role the slot has had
 The `u64` names the role (its role bit). `bits[0]` and `bits[1]` are the
 instructions. When you set an instruction in the game, it is stored in
 **every** role's set of that slot, so it survives a role change. To match
-that, make the same edit in all of the slot's sets. Which set the engine reads
-(probably the one for the slot's current role) hasn't been tested.
+that, make the same edit in all of the slot's sets. The engine reads the set
+for the slot's current role: clearing an Inside Forward's changed 20 of 20
+matches.
+
+A name can occur twice under `plan[0]`'s last slot. The first is the slot's;
+later ones are players' personal instructions, which follow the slots in the
+file.
 
 | Word | Bit | Value      | Instruction                                                                 |
 |------|-----|------------|-----------------------------------------------------------------------------|
