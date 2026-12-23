@@ -30,7 +30,7 @@ DC: Ball Playing Defender (defend) who goes up for corners, from results/role_we
 FB: Full-Back (attack), left or right, from results/role_weights/fb-attack/weights-positive.csv (KB "FM24 Full-Back
 (Attack) — Attribute Weights").
 
-IF: Inside Forward (attack), left or right: the FM27 IF weights on straight lines, which beat our own fit on 12 real
+IF: Inside Forward (attack), left or right: the FM27 WM / W weights on straight lines, which beat our own fit on 12 real
 players (KB "FM24 Inside Forward (Attack) — Attribute Weights"), in goals/match by the random profiles' scale.
 
 PEN: penalty taker, for match penalties and shootouts. Not goals/match but a weighted average on the 1-20 scale, from
@@ -125,7 +125,7 @@ ROLES = {
         "marking": 0.00140, "first_touch": 0.00122, "positioning": 0.00117, "aggression": 0.00067,
         "long_throws": 0.00049, "passing": 0.00033, "tackling": 0.00012, "teamwork": 0.00009,
     },
-    # Inside Forward (attack), AML or AMR: FM27's IF weights on straight lines, (shown - 1) / 19, with its
+    # Inside Forward (attack), AML or AMR: FM27's WM / W weights on straight lines, (shown - 1) / 19, with its
     # 12.5 x pace x acceleration synergy, times 0.003576 goals/match per point (the random profiles' scale, slots 5 and 10).
     # Written per point from 10: weight x 0.003576 / 19; the synergy gives the product term and 9 x it on pace and
     # acceleration. Repeats results/role_weights/if-attack/real/right/predictions.csv `fm27_line` (all 48 clear pairs in order).
