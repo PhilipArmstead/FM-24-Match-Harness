@@ -8,6 +8,7 @@ Run with FM24 running and idle (any directory):
     python -I tools/player_score.py 98040383 GK
     python -I tools/player_score.py 48037822 DC
     python -I tools/player_score.py 28108035 FB
+    python -I tools/player_score.py 43125343 IF
 
 Prints:
 - goals/match: expected change in his team's goal difference per match against the
@@ -27,6 +28,9 @@ DC: Ball Playing Defender (defend) who goes up for corners, from results/role_we
 
 FB: Full-Back (attack), left or right, from results/role_weights/fb-attack/weights-positive.csv (KB "FM24 Full-Back
 (Attack) — Attribute Weights").
+
+IF: Inside Forward (attack), left or right: the FM27 IF weights on straight lines, which beat our own fit on 12 real
+players (KB "FM24 Inside Forward (Attack) — Attribute Weights"), in goals/match by the random profiles' scale.
 
 AF weights come from results/role_weights/ (KB "FM24 Advanced Forward — Attribute Weights"):
 per shown point, pooled over three opponents, fitted on team xG difference plus the
@@ -117,6 +121,17 @@ ROLES = {
         "marking": 0.00140, "first_touch": 0.00122, "positioning": 0.00117, "aggression": 0.00067,
         "long_throws": 0.00049, "passing": 0.00033, "tackling": 0.00012, "teamwork": 0.00009,
     },
+    # Inside Forward (attack), AML or AMR: FM27's IF weights on straight lines, (shown - 1) / 19, with its
+    # 12.5 x pace x acceleration synergy, times 0.003576 goals/match per point (the random profiles' scale, slots 5 and 10).
+    # Written per point from 10: weight x 0.003576 / 19; the synergy gives the product term and 9 x it on pace and
+    # acceleration. Repeats results/role_weights/if-attack/real/right/predictions.csv `fm27_line` (all 48 clear pairs in order).
+    "IF": {
+        "pace": 0.0199364, "acceleration": 0.0163132, "stamina": 0.0092227, "jumping_reach": 0.0086110,
+        "dribbling": 0.0068700, "anticipation": 0.0066818, "strength": 0.0055525, "concentration": 0.0052231,
+        "finishing": 0.0048937, "balance": 0.0035762, "long_shots": 0.0035762, "pressure": 0.0033409,
+        "consistency": 0.0025410, "agility": 0.0022586, "work_rate": 0.0019292, "professionalism": 0.0015058,
+        "weak_foot": 0.0014587, "vision": 0.0009882, "sportsmanship": 0.0007999, "pace*acceleration": 0.000123828,
+    },
 }
 
 # v4 (2026-12-16): pace and height pay more in a good player. goals += c * p * max(0, goals), where
@@ -161,7 +176,9 @@ def load_ratings(player):
     finally:
         if path.name.startswith("player_score_"):
             path.unlink(missing_ok=True)
-    ratings = next(x["u8map"] for x in data["fields"] if x.get("name") == "ratings")
+    ratings = dict(next(x["u8map"] for x in data["fields"] if x.get("name") == "ratings"))
+    # personality is stored as shown 1-20; five per point here, like the ratings
+    ratings.update({x["name"][12:]: 5 * x["u8"] for x in data["fields"] if x.get("name", "").startswith("personality.")})
     return ratings, data.get("source", player)
 
 
@@ -247,6 +264,11 @@ def self_test():
     assert abs(score(ten, fbw)[0]) < 1e-12 and min(fbw.values()) >= 0
     assert abs(score({**ten, "long_throws": 100}, fbw)[0] - 10 * fbw["long_throws"]) < 1e-12
     assert score({**ten, "jumping_reach": 5}, fbw)[0] == score(ten, fbw)[0]
+    iw = ROLES["IF"]
+    ten_if = {**ten, "pressure": 50, "professionalism": 50, "sportsmanship": 50}
+    assert abs(score(ten_if, iw)[0]) < 1e-12 and min(iw.values()) >= 0
+    fast = {**ten_if, "pace": 100, "acceleration": 100}  # (10 + 9) x (10 + 9) x 12.5 / 361 x scale - 81 x the product
+    assert abs(score(fast, iw)[0] - 10 * (iw["pace"] + iw["acceleration"]) - 100 * iw["pace*acceleration"]) < 1e-12
     gk = ROLES["GK"]
     ten_gk = {**{a: 50 for a in gk}, "left_foot": 50, "right_foot": 100}
     assert abs(score(ten_gk, gk)[0]) < 1e-12

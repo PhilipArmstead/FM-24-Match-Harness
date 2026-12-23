@@ -11,6 +11,7 @@ Run from bin/ on Windows, with the harness built there and FM24 idle after
     python -I ../tools/experiments/role_weights.py design --slot 0 --role gk --opponent Woking --profiles 150 --seeds 1-20 --label gk-sk/Woking --keep-build
     python -I ../tools/experiments/role_weights.py fit --label gk-sk
     python -I ../tools/experiments/role_weights.py design --slot 4 8 --role fb --opponent Woking --profiles 100 --seeds 1-20 --label fb-attack/Woking --keep-build
+    python -I ../tools/experiments/role_weights.py design --slot 5 10 --role if --opponent Woking --profiles 100 --seeds 1-20 --label if-attack/Woking --keep-build
     python -I ../tools/experiments/role_weights.py score 2000040347 2000334661
 
 design: exports the next fixture (seed 42), replaces the away side with --opponent
@@ -25,7 +26,8 @@ where it stopped (profiles are deterministic in their index). With several --slo
 every match, and fit shares one set of weights between them. With --role gk (one slot, the
 goalkeeper) it varies GK_VARIED instead, records GK_STATS, and fit regresses xG for - goals
 against: shot-stopping acts after xG, sweeping and distribution move both sides' xG. --role fb (full-backs, who
-take the throw-ins) varies FB_EXTRA besides VARIED, which keeps the other roles' profiles, and records FB_STATS.
+take the throw-ins) varies FB_EXTRA besides VARIED, which keeps the other roles' profiles, and records FB_STATS;
+--role if (Inside Forwards, the AML taking the corners) likewise varies IF_EXTRA and records IF_STATS.
 
 fit: two ordinary least squares fits, summed, on the shown values of VARIED minus 10:
 - creation: team xG difference (home xG - away xG, per match), without Heading and
@@ -85,6 +87,10 @@ GK_VARIED = (
 GK_STATS = ("saves_held", "saves_parried", "saves_tipped", "goals_conceded", "passes_attempted", "passes_completed")
 FB_EXTRA = ("long_throws",)
 FB_STATS = ("throw_ins", "crosses_attempted", "crosses_completed", "corners", "attacking_free_kicks")
+# Inside Forwards (--role if): the AML takes the corners; "corners_taken" is the count, as "corners" is the attribute
+IF_EXTRA = ("corners",)
+IF_STATS = ("crosses_attempted", "crosses_completed", "dribbles", "corners_taken", "attacking_free_kicks", "key_passes")
+STAT_SOURCE = {"corners_taken": "corners"}  # profile column: players.csv column
 PLAYER_OUTCOMES = ("minutes", "rating", "goals", "xg", "xa", "assists", "shots")
 OUTCOMES = ("xg_for", "xg_against", "goals_for", "goals_against", "minutes", "rating", "goals", "xg", "xa", "assists", "shots")
 
@@ -110,6 +116,9 @@ def profile(index, low=5, high=20, role="outfield"):
     if role == "fb":
         rng = random.Random(f"role_weights-fb-{low}-{high}-{index}")
         shown |= {a: rng.randint(low, high) for a in FB_EXTRA}
+    elif role == "if":
+        rng = random.Random(f"role_weights-if-{low}-{high}-{index}")
+        shown |= {a: rng.randint(low, high) for a in IF_EXTRA}
     return shown
 
 
@@ -169,10 +178,10 @@ def play(fm24ctl, fixture_path, seeds, count, uid, *flags, stats=(), others=None
         "goals_for": side["home"]["goals"],
         "goals_against": side["away"]["goals"],
         "minutes": float(me["minutes"]),
-        **{k: me[k] for k in ("rating", "goals", "xg", "xa", "assists", "shots", *stats)},
+        **{k: me[STAT_SOURCE.get(k, k)] for k in ("rating", "goals", "xg", "xa", "assists", "shots", *stats)},
     }
     for prefix, u in (others or {}).items():
-        row.update({f"{prefix}_{k}": float(home[u][k]) if k == "minutes" else home[u][k] for k in (*PLAYER_OUTCOMES, *stats)})
+        row.update({f"{prefix}_{k}": float(home[u][k]) if k == "minutes" else home[u][STAT_SOURCE.get(k, k)] for k in (*PLAYER_OUTCOMES, *stats)})
     for path in (output, players, teams):
         path.unlink()
     return row
@@ -211,15 +220,16 @@ def design(args):
     gk = args.role == "gk"
     if gk and len(slots) > 1:
         raise ValueError("--role gk takes one --slot")
-    fb = args.role == "fb"
-    attributes, stats = (GK_VARIED, GK_STATS) if gk else ((*VARIED, *FB_EXTRA), FB_STATS) if fb else (VARIED, ())
+    fb, inside = args.role == "fb", args.role == "if"
+    attributes, stats = (GK_VARIED, GK_STATS) if gk else ((*VARIED, *FB_EXTRA), FB_STATS) if fb else \
+        ((*VARIED, *IF_EXTRA), IF_STATS) if inside else (VARIED, ())
     header = ["profile", "slot", "seeds", *attributes, *OUTCOMES, *stats,
               *(f"{slot}_{c}" for slot in slots[1:] for c in (*attributes, *PLAYER_OUTCOMES, *stats))]
     done = set()
     if table.is_file():
         with table.open(encoding="utf-8", newline="") as f:
             for r in csv.DictReader(f):
-                if r["slot"] != key or r["seeds"] != args.seeds or ("reflexes" in r) != gk or (FB_EXTRA[0] in r) != fb:
+                if r["slot"] != key or r["seeds"] != args.seeds or ("reflexes" in r) != gk or (FB_EXTRA[0] in r) != fb or ("corners_taken" in r) != inside:
                     raise ValueError(f"{table} was made with another --slot, --seeds or --role; use a new --opponent label or move it")
                 done.add(int(r["profile"]))
     else:
@@ -313,8 +323,9 @@ def slot_prefixes(r):
 
 
 def extra_terms(data):
-    """FB_EXTRA if the profiles varied it, else nothing."""
-    return FB_EXTRA if FB_EXTRA[0] in next(iter(data.values()))[0] else ()
+    """FB_EXTRA or IF_EXTRA if the profiles varied it, else nothing."""
+    row = next(iter(data.values()))[0]
+    return FB_EXTRA if FB_EXTRA[0] in row else IF_EXTRA if "corners_taken" in row else ()
 
 
 def fit_parts(data, opponents):
@@ -420,9 +431,9 @@ def main():
     d.add_argument("--range", type=int, nargs=2, default=(5, 20), metavar=("LOW", "HIGH"), help="shown range of each varied attribute")
     d.add_argument("--label", help="results subfolder instead of the opponent's name, e.g. top-13/Woking (fit reads only */profiles.csv)")
     d.add_argument("--keep-build", action="store_true", help="for an old fixture.json copied into the folder: the save has moved on")
-    d.add_argument("--role", choices=("outfield", "gk", "fb"), default="outfield",
+    d.add_argument("--role", choices=("outfield", "gk", "fb", "if"), default="outfield",
                    help="gk: vary GK_VARIED instead of VARIED and record GK_STATS; fit then uses xG for - goals against; "
-                        "fb: vary FB_EXTRA too and record FB_STATS")
+                        "fb: vary FB_EXTRA too and record FB_STATS; if: vary IF_EXTRA too and record IF_STATS")
     sub.add_parser("fit").add_argument("--label", help="fit the */profiles.csv under this results subfolder, e.g. dm-support")
     s = sub.add_parser("score")
     s.add_argument("ids", nargs="+", type=int, help="person unique IDs")
