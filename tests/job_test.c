@@ -34,6 +34,17 @@ TEST(parses_progress_window) {
 	ASSERT_BOOL_EQ(job.progressWindow == 0, true);
 }
 
+TEST(parses_shootout_kicks) {
+	Job job = {0};
+	ASSERT_BOOL_EQ(parseLine(&job, "shootout", "0") && job.shootoutKicks == 0, true);
+	ASSERT_BOOL_EQ(parseLine(&job, "shootout", "100") && job.shootoutKicks == 100, true);
+	char invalid[][8] = {"", "-1", "101", "5x"};
+	for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+		ASSERT_BOOL_EQ(parseLine(&job, "shootout", invalid[i]), false);
+	}
+	job_free(&job);
+}
+
 TEST(replaces_repeated_seed_lists) {
 	Job job = {0};
 	char first[] = "1-3,4294967295";
@@ -191,6 +202,7 @@ void registerJobTests(void) {
 		"job replaces repeated seed lists without retaining old seeds",
 		test_replaces_repeated_seed_lists
 	);
+	test_run("job parses shootout kicks", test_parses_shootout_kicks);
 	test_run("job rejects malformed and overflowing seeds", test_rejects_invalid_seeds);
 	test_run("job parses job messages and keeps one result", test_parses_job_messages);
 }

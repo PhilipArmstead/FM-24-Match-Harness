@@ -232,6 +232,9 @@ static bool parseFlag(Job *job, const char *key, const char *value) {
 		{"human_control", &job->humanControl},
 		{"detailed", &job->detailed},
 		{"per_match", &job->perMatch},
+		{"rotate_takers", &job->rotateTakers},
+		{"dive_at_once", &job->diveAtOnce},
+		{"in_match", &job->inMatch},
 		{"any_fixture", &job->anyFixture},
 		{"per_seed_breakdown", &job->perSeedBreakdown},
 	};
@@ -263,6 +266,26 @@ static bool copyValues(Job *job, const char *value) {
 		return false;
 	}
 	memcpy(job->values, value, length + 1);
+	return true;
+}
+
+static bool parsePerson(Job *job, const char *value) {
+	char *end = NULL;
+	unsigned long long person = 0;
+	if (!parseNumber(value, &end, &person) || *end != 0 || person == 0 || person > UINT32_MAX) {
+		return false;
+	}
+	job->personId = (uint32_t)person;
+	return true;
+}
+
+static bool parseShootout(Job *job, const char *value) {
+	char *end = NULL;
+	unsigned long long kicks = 0;
+	if (!parseNumber(value, &end, &kicks) || *end != 0 || kicks > HARNESS_MAX_SHOOTOUT_KICKS) {
+		return false;
+	}
+	job->shootoutKicks = (unsigned)kicks;
 	return true;
 }
 
@@ -306,13 +329,7 @@ static bool parseLine(Job *job, char *key, char *value) {
 		return true;
 	}
 	if (strcmp(key, "person") == 0) {
-		char *end = NULL;
-		unsigned long long person = 0;
-		if (!parseNumber(value, &end, &person) || *end != 0 || person == 0 || person > UINT32_MAX) {
-			return false;
-		}
-		job->personId = (uint32_t)person;
-		return true;
+		return parsePerson(job, value);
 	}
 	if (strcmp(key, "offset") == 0) {
 		char *end = NULL;
@@ -329,6 +346,9 @@ static bool parseLine(Job *job, char *key, char *value) {
 	}
 	if (strcmp(key, "months") == 0) {
 		return parseMonths(job, value);
+	}
+	if (strcmp(key, "shootout") == 0) {
+		return parseShootout(job, value);
 	}
 	if (strcmp(key, "threads") == 0) {
 		return parseThreads(job, value);

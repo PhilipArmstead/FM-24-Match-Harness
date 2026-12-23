@@ -46,6 +46,11 @@ static const Signature signatures[] = {
 		"\x56\x57\x48\x83\xEC\x28\x48\x89\xCE"
 	),
 	SIGNATURE(RVA_GAME_MATCH_RUN, "GAME_MATCH__Run", "\x41\x57\x41\x56\x41\x55\x41\x54\x56"),
+	SIGNATURE(
+		RVA_AWARD_FREE_KICK,
+		"MATCH_AwardFreeKickForIncident",
+		"\x41\x57\x41\x56\x41\x55\x41\x54\x56"
+	),
 	SIGNATURE(RVA_DATA_BUFFER_CTOR, "DATA_BUFFER__ctor", "\x55\x56\x57\x53\x48\x83\xEC\x38\x48"),
 	SIGNATURE(
 		RVA_ALLOC_FROM_POOL,

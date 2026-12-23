@@ -53,6 +53,14 @@ void matchStats_free(MatchStatsTotals *totals);
 // "-teams.csv". Returns false if a file cannot be written.
 bool matchStats_write(const MatchStatsTotals *totals, const wchar_t *runOutput);
 
+// "<run output without .csv><suffix>"; false if it does not fit.
+bool matchStats_siblingPath(
+	const wchar_t *runOutput,
+	const wchar_t *suffix,
+	wchar_t *out,
+	size_t size
+);
+
 // run --per-match: one row per match and player, and per match and team, in
 // "<run output without .csv>-players-per-match.csv" and "-teams-per-match.csv". The columns are
 // the averages' with the seed first; values are exact, so averaging them gives the averages' files.

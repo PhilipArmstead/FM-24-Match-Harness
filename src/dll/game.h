@@ -29,6 +29,7 @@ enum GameFunction {
 	RVA_GAME_MATCH_DESERIALIZE = 0x1AC7840,
 	RVA_GAME_MATCH_PREPARE = 0x1A92070, // jmp thunk into the relocated (.arch) implementation
 	RVA_GAME_MATCH_RUN = 0x1A98930,
+	RVA_AWARD_FREE_KICK = 0x1AA9640, // for the foul in the match's incident; a penalty in the area
 	RVA_GAME_MATCH_SERIALIZE = 0x1AC76A0,
 	RVA_GAME_MATCH_SERIALIZE_END = 0x1AC7837,
 	RVA_DATA_BUFFER_CTOR = 0x19253A0,
@@ -285,6 +286,7 @@ typedef uint8_t *(*MatchCreateFn)(void);
 typedef char (*MatchStreamFn)(uint8_t *match, void **streamHandle, unsigned flags);
 typedef void (*MatchPrepareFn)(uint8_t *match, char unknown);
 typedef int (*MatchRunFn)(uint8_t *match, unsigned mode, int untilTick);
+typedef void (*MatchAwardFn)(uint8_t *match, char advantage);
 typedef void (*MatchFn)(uint8_t *match);
 typedef void (*MatchDeleteFn)(uint8_t *match, int flags);
 typedef void (*FixturePrepareFn)(uint8_t *fixture, void *scratch);

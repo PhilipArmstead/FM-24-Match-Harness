@@ -49,6 +49,10 @@ typedef struct RunOptions {
 	const wchar_t *seeds;  // default "keep"
 	const wchar_t *output; // default: the input with a .csv extension
 	unsigned long threads;
+	unsigned long shootout; // kicks a side; 0: a normal match
+	bool rotateTakers;      // with shootout
+	bool diveAtOnce;        // with shootout
+	bool inMatch;           // with shootout, without rotateTakers
 	const wchar_t *profile;
 	bool detailed;
 	bool perMatch;
@@ -120,7 +124,7 @@ int commands_runWithProgress(int argc, wchar_t **argv, uintptr_t progressWindow)
 			stderr,
 			"usage: fm24ctl run <input.bin|.json> [seeds] [output.csv] [--threads N]"
 			" [--profile <samples.txt>] [--detailed] [--per-match] [--human-control] [--keep-build]"
-			" [--verify <expected.csv>]\n"
+			" [--verify <expected.csv>] [--shootout N [--rotate-takers | --in-match] [--dive-at-once]]\n"
 		);
 		return EXIT_USAGE;
 	}
@@ -145,7 +149,7 @@ int commands_runWithProgress(int argc, wchar_t **argv, uintptr_t progressWindow)
 		sizeof job,
 		"command=run\ninput=%s\nseeds=%s\noutput=%s\nthreads=%lu\nprofile=%s\ndetailed=%d\n"
 		"per_match=%d\nhuman_control=%d\nkeep_build=%d\nhome_team=%.0u\naway_team=%.0u\n"
-		"progress_window=%llu\n",
+		"shootout=%lu\nrotate_takers=%d\ndive_at_once=%d\nin_match=%d\nprogress_window=%llu\n",
 		input.utf8,
 		seeds,
 		output.utf8,
@@ -157,6 +161,10 @@ int commands_runWithProgress(int argc, wchar_t **argv, uintptr_t progressWindow)
 		options.keepBuild,
 		teams[0],
 		teams[1],
+		options.shootout,
+		options.rotateTakers,
+		options.diveAtOnce,
+		options.inMatch,
 		(unsigned long long)progressWindow
 	);
 	printf("job submitted; waiting...\n");
@@ -934,6 +942,20 @@ static bool parseRunOption(int argc, wchar_t **argv, int *i, RunOptions *options
 		options->humanControl = true;
 	} else if (wcscmp(name, L"--keep-build") == 0) {
 		options->keepBuild = true;
+	} else if (wcscmp(name, L"--rotate-takers") == 0) {
+		options->rotateTakers = true;
+	} else if (wcscmp(name, L"--dive-at-once") == 0) {
+		options->diveAtOnce = true;
+	} else if (wcscmp(name, L"--in-match") == 0) {
+		options->inMatch = true;
+	} else if (wcscmp(name, L"--shootout") == 0 && hasValue) {
+		wchar_t *end = NULL;
+		options->shootout = wcstoul(argv[++*i], &end, 10);
+		if (argv[*i][0] < L'0' || argv[*i][0] > L'9' || *end != 0 || options->shootout < 1 ||
+				options->shootout > HARNESS_MAX_SHOOTOUT_KICKS) {
+			fprintf(stderr, "--shootout must be 1-%d\n", HARNESS_MAX_SHOOTOUT_KICKS);
+			return false;
+		}
 	} else if (wcscmp(name, L"--threads") == 0 && hasValue) {
 		wchar_t *end = NULL;
 		errno = 0;
@@ -974,6 +996,18 @@ static bool parseRunArguments(int argc, wchar_t **argv, RunOptions *options) {
 		if (!ok) {
 			return false;
 		}
+	}
+	if ((options->rotateTakers || options->diveAtOnce || options->inMatch) && !options->shootout) {
+		fprintf(stderr, "--rotate-takers, --dive-at-once and --in-match need --shootout\n");
+		return false;
+	}
+	if (options->inMatch && options->shootout > HARNESS_MAX_MATCH_PENALTIES) {
+		fprintf(stderr, "with --in-match, --shootout must be 1-%d\n", HARNESS_MAX_MATCH_PENALTIES);
+		return false;
+	}
+	if (options->rotateTakers && options->inMatch) {
+		fprintf(stderr, "--rotate-takers and --in-match don't go together\n");
+		return false;
 	}
 	if (!options->seeds) {
 		options->seeds = L"keep";

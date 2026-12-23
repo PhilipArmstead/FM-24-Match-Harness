@@ -74,6 +74,7 @@ add_library(harness SHARED
 	src/dll/schedule.c
 	src/dll/seed_build.c
 	src/dll/sharpness.c
+	src/dll/shootout.c
 	src/dll/site_lookup.c
 	src/dll/site_members.c
 	src/dll/stream.c

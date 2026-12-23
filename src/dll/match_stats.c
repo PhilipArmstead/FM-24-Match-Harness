@@ -216,7 +216,6 @@ static bool addTeam(
 	double possessionPercent,
 	bool first
 );
-static bool siblingPath(const wchar_t *runOutput, const wchar_t *suffix, wchar_t *out, size_t size);
 static void writeQuoted(FILE *file, const char *text);
 static void writeNumber(FILE *file, double value, bool exact);
 static void writePlayersHeader(FILE *file, bool perMatch);
@@ -254,8 +253,8 @@ void matchStats_free(MatchStatsTotals *totals) {
 bool matchStats_write(const MatchStatsTotals *totals, const wchar_t *runOutput) {
 	wchar_t playersPath[HARNESS_PATH_LENGTH];
 	wchar_t teamsPath[HARNESS_PATH_LENGTH];
-	if (!siblingPath(runOutput, L"-players.csv", playersPath, HARNESS_PATH_LENGTH) ||
-			!siblingPath(runOutput, L"-teams.csv", teamsPath, HARNESS_PATH_LENGTH)) {
+	if (!matchStats_siblingPath(runOutput, L"-players.csv", playersPath, HARNESS_PATH_LENGTH) ||
+			!matchStats_siblingPath(runOutput, L"-teams.csv", teamsPath, HARNESS_PATH_LENGTH)) {
 		return false;
 	}
 	FILE *players = _wfopen(playersPath, L"wb");
@@ -284,8 +283,10 @@ bool matchStats_openRows(MatchStatsRows *rows, const wchar_t *runOutput) {
 	*rows = (MatchStatsRows){0};
 	wchar_t playersPath[HARNESS_PATH_LENGTH];
 	wchar_t teamsPath[HARNESS_PATH_LENGTH];
-	if (!siblingPath(runOutput, L"-players-per-match.csv", playersPath, HARNESS_PATH_LENGTH) ||
-			!siblingPath(runOutput, L"-teams-per-match.csv", teamsPath, HARNESS_PATH_LENGTH)) {
+	if (!matchStats_siblingPath(
+				runOutput, L"-players-per-match.csv", playersPath, HARNESS_PATH_LENGTH
+			) ||
+			!matchStats_siblingPath(runOutput, L"-teams-per-match.csv", teamsPath, HARNESS_PATH_LENGTH)) {
 		return false;
 	}
 	rows->players = _wfopen(playersPath, L"wb");
@@ -485,8 +486,12 @@ static bool addTeam(
 }
 
 // The run output's path without ".csv", plus `suffix`.
-static bool
-siblingPath(const wchar_t *runOutput, const wchar_t *suffix, wchar_t *out, size_t size) {
+bool matchStats_siblingPath(
+	const wchar_t *runOutput,
+	const wchar_t *suffix,
+	wchar_t *out,
+	size_t size
+) {
 	size_t length = wcslen(runOutput);
 	size_t stem = length > 4 && _wcsicmp(runOutput + length - 4, L".csv") == 0 ? length - 4 : length;
 	int written = swprintf(out, size, L"%.*ls%ls", (int)stem, runOutput, suffix);

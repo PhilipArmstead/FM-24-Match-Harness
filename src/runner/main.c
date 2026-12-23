@@ -7,6 +7,7 @@
 //       exports the next fixture to the OS temp directory and opens the viewer
 //   fm24ctl run <input.bin|.json> [seeds] [output.csv] [--threads N]
 //       [--profile <samples.txt>] [--detailed] [--human-control] [--keep-build]
+//       [--shootout N [--rotate-takers | --in-match] [--dive-at-once]]
 //       seeds: "keep" (the input's own seed), "42", "1-1000", or "1,5,10-20"
 //       (default "keep"); output defaults to the input with a .csv extension
 //   fm24ctl get-next-fixture <output.json|.bin> [--seed N] [--full]
@@ -60,6 +61,7 @@ static const char usage[] =
 	"  fm24ctl <fixture.bin|.json>  (open the native fixture viewer)\n"
 	"  fm24ctl run <input.bin|.json> [seeds] [output.csv] [--threads N]\n"
 	"      [--profile <samples.txt>] [--detailed] [--human-control] [--keep-build]\n"
+	"      [--shootout N [--rotate-takers | --in-match] [--dive-at-once]]\n"
 	"  fm24ctl get-next-fixture <output.json|.bin> [--seed N] [--full]\n"
 	"  fm24ctl encode <input.json> <output.bin>\n"
 	"  fm24ctl replace-away <input.json> <team ID or club name> <output.json> [--full]\n"

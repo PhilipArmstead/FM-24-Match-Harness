@@ -278,6 +278,15 @@ but does not cancel DLL work; later jobs still wait for it.
 	  the statistics files with the same-named files beside `expected.csv`,
 	  field by field (quote-aware), skipping the `ms` column; the first
 	  difference fails the command
+	- `--shootout N`: `src/dll/shootout.c` plays the match instead of
+	  `match_play`, and `<output>-kicks.csv` gets a row per kick. It only
+	  writes data between `GAME_MATCH__Run` calls (rules, score, list of
+	  takers, shootout counters); no game code is patched. The job fails if a
+	  kick differs from the game's own record of it (`MATCH_TEAM+592`).
+	  With `--in-match` it fills in the match's incident between ticks and
+	  calls the game's `MATCH_AwardFreeKickForIncident`; the taker's own
+	  penalty counters (`MATCH_PLAYER+5856`, bytes 129 and 130) give the
+	  outcome
 	- before kick-off the harness resets the human manager's control flags to
 	  "no match plan, not in control" (`0x21306`), so the Match Plan of
 	  whoever built the input doesn't carry over. The assistant then makes

@@ -15,7 +15,7 @@
 // same version (from another folder) cannot create the pipe and stays idle.
 #pragma once
 
-#define HARNESS_PROTOCOL L"1.1.62"
+#define HARNESS_PROTOCOL L"1.1.69"
 #define HARNESS_DLL_NAME (L"fm24-harness-" HARNESS_PROTOCOL L".dll")
 #define HARNESS_PIPE_NAME (L"\\\\.\\pipe\\FM24Harness_" HARNESS_PROTOCOL)
 
@@ -29,6 +29,11 @@ enum { HARNESS_PATH_LENGTH = 1024 };
 
 // Most worker threads a run job may use.
 enum { HARNESS_MAX_THREADS = 16 };
+
+// Most kicks a side of a forced shootout: the game counts them in a signed byte.
+enum { HARNESS_MAX_SHOOTOUT_KICKS = 100 };
+// Most penalties a side during a match: a match with some 40 goals a side crashed the game.
+enum { HARNESS_MAX_MATCH_PENALTIES = 10 };
 
 // Optional run-job snapshots to the x64 viewer (low/high 32 bits):
 // wParam = completed/home wins, lParam = total/draws. Away wins = completed - home wins - draws.

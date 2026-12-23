@@ -83,6 +83,7 @@ Export again on match day to get your own line-up and tactic.
 fm24ctl run <input.json|input.bin> [seeds] [output.csv]
     [--threads N] [--profile <samples.txt>] [--detailed] [--per-match]
     [--human-control] [--keep-build] [--verify <expected.csv>]
+    [--shootout N [--rotate-takers | --in-match] [--dive-at-once]]
 ```
 
 JSON is encoded automatically. The default output replaces the input's
@@ -131,6 +132,10 @@ as seeds, not an output path. Use a filename such as `2024.csv`, not `2024`.
 | `--human-control`         | Off                                              | Preserve the input's human-control and match-plan flags instead of handing human-managed teams to the AI             |
 | `--keep-build`            | Off                                              | Skip per-seed rebuilding; patch only the seed into the input                                                         |
 | `--verify <expected.csv>` | Off                                              | After the run, compare its output with an earlier run's and fail on any difference                                   |
+| `--shootout N`            | Off                                              | Force a penalty shootout of `N` (`1`-`100`) kicks a side at full time and record every kick                          |
+| `--rotate-takers`         | Off                                              | With `--shootout`: everyone on the pitch takes turns, instead of one player a side                                   |
+| `--in-match`              | Off                                              | With `--shootout`: up to `N` penalties a side during the match instead of a shootout                                 |
+| `--dive-at-once`          | Off                                              | With `--shootout`: the keeper's dive never keeps the delay left by his previous action                               |
 
 By default, a human-managed side is handed to the assistant: it substitutes
 as the AI does, but it doesn't change the team's instructions during the
@@ -204,6 +209,29 @@ returns `1`; otherwise it prints `verify: identical to ...` and returns `0`.
 The run's own files are written as usual either way. Replay with the same
 seeds, input and flags as the expected run (for a `--keep-build` result, also
 `--keep-build`); the thread count doesn't matter.
+
+`--shootout N` is for experiments on penalties. The harness makes the score
+level near full time, so a shootout starts, then keeps it going until each side
+has taken `N` kicks. One player per side, the first in the game's own order of
+takers, takes them all (with `--rotate-takers`, everyone on the pitch, goalkeeper
+included, takes turns in that order), and every kick starts from the same score,
+so no kick is ever decisive. The game doesn't set when in the tick a keeper's
+penalty dive starts, so the delay of his previous action stays: usually 0 after
+open play, longer once he has faced a penalty. `--dive-at-once` makes it 0 for
+every kick. For `results.csv` it adds `results-kicks.csv`, one row per kick:
+`seed`, `side` (the taker's), `kick` (from 1), `scored`, `saved` (not scored, and
+the keeper touched the ball last), `taker_uid`, `keeper_uid`, `importance` (of the
+match to the taker, 1-20), `clock_ticks` and `dive_delay` (the part of a tick the keeper
+waited before his dive) and `lead` (with `--in-match`, how many goals the taker's side
+was ahead by). The match's score then means nothing.
+A match that reaches the game's last tick (48,001) has fewer kicks. `--verify`
+doesn't compare the kicks file.
+
+With `--in-match` there is no shootout. Whenever the ball has been in play for
+half a minute, the harness has the game award a penalty for a foul without a card,
+to each side in turn, until both have had `N`, and stops the match there. `N` is at
+most 10, because the game crashed in a run with up to about 40 a side (cause not proven). The side's best
+taker takes them all, and a goal from the rebound counts as a miss.
 
 ## Convert JSON to binary: `encode`
 

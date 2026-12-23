@@ -17,6 +17,7 @@ static void *traceRealloc(void *pointer, size_t size);
 #include "../src/dll/config_writer.c" // NOLINT(bugprone-suspicious-include): exercise UTF-8 recognition.
 #include "../src/dll/labels.c" // NOLINT(bugprone-suspicious-include): exercise label walk state.
 #include "../src/dll/match_stats.c" // NOLINT(bugprone-suspicious-include): use synthetic engine objects.
+#include "../src/dll/shootout.c" // NOLINT(bugprone-suspicious-include): use synthetic engine objects.
 #include "../src/dll/seed_build.c" // NOLINT(bugprone-suspicious-include): exercise record alignment.
 
 
@@ -765,6 +766,97 @@ static double csvValue(const wchar_t *path, const char *prefix, const char *colu
 	return value;
 }
 
+TEST(records_shootout_kicks) {
+	_Alignas(void *) static uint8_t match[MATCH_LAST_TOUCH + sizeof(void *)];
+	_Alignas(void *) static uint8_t home[2048];
+	_Alignas(void *) static uint8_t away[2048];
+	_Alignas(void *) static uint8_t taker[PLAYER_IMPORTANCE + sizeof(int32_t)];
+	_Alignas(void *) static uint8_t keeper[PLAYER_IMPORTANCE + sizeof(int32_t)];
+	uint8_t *const teams[2] = {home, away};
+	taker[PLAYER_UNIQUE_ID] = 7;
+	keeper[PLAYER_UNIQUE_ID] = 9;
+	setPointer(match, MATCH_TAKER, taker);
+	setPointer(match, MATCH_KEEPERS, keeper); // the away side takes
+	setPointer(match, MATCH_LAST_TOUCH, keeper);
+	setPointer(away, TEAM_TAKERS, taker);
+	taker[PLAYER_SIDE] = 1;
+	taker[PLAYER_ACTION_DELAY] = 5;
+	keeper[PLAYER_ACTION_DELAY] = 5;
+	clearDiveDelay(match, 1);
+	ASSERT_BOOL_EQ(taker[PLAYER_ACTION_DELAY] == 5 && keeper[PLAYER_ACTION_DELAY] == 0, true);
+	away[TEAM_TAKER_COUNT] = 2;
+	startTakers(away, true);
+	ASSERT_INT_EQ(away[TEAM_TAKER_COUNT], 2);
+	startTakers(away, false);
+	ASSERT_INT_EQ(away[TEAM_TAKER_COUNT], 1);
+	Shootout shootout = {0};
+	away[TEAM_KICKS_TAKEN] = 1; // saved
+	ASSERT_BOOL_EQ(takeKick(match, teams, 1, &shootout), true);
+	away[TEAM_KICKS_TAKEN] = 2; // scored
+	away[TEAM_SHOOTOUT_GOALS] = 1;
+	away[TEAM_KICKS_SCORED] = 2;
+	ASSERT_BOOL_EQ(takeKick(match, teams, 1, &shootout), true);
+	const ShootoutKick *kicks = shootout.kicks;
+	ASSERT_BOOL_EQ(shootout.count == 2 && kicks[0].side == 1 && kicks[0].number == 1, true);
+	ASSERT_BOOL_EQ(kicks[0].saved && !kicks[0].scored && kicks[1].scored && !kicks[1].saved, true);
+	ASSERT_BOOL_EQ(kicks[0].taker == 7 && kicks[0].keeper == 9, true);
+	away[TEAM_KICKS_SCORED] = 0; // the game's record disagrees
+	ASSERT_BOOL_EQ(takeKick(match, teams, 1, &shootout), false);
+	away[TEAM_KICKS_SCORED] = 2;
+	setPointer(away, TEAM_TAKERS, keeper); // someone else took it
+	ASSERT_BOOL_EQ(takeKick(match, teams, 1, &shootout), false);
+	setPointer(away, TEAM_TAKERS + sizeof(void *), taker); // the second in turn takes the second
+	away[TEAM_TAKER_COUNT] = 2;
+	ASSERT_BOOL_EQ(takeKick(match, teams, 1, &shootout), true);
+}
+
+TEST(settles_penalties_in_a_match) {
+	_Alignas(void *) static uint8_t match[MATCH_LAST_TOUCH + sizeof(void *)];
+	_Alignas(void *) static uint8_t taker[PLAYER_STATISTICS + sizeof(void *)];
+	_Alignas(void *) static uint8_t keeper[8];
+	_Alignas(void *) static uint8_t team[2048];
+	static uint8_t statistics[256];
+	setPointer(taker, PLAYER_STATISTICS, statistics);
+	setPointer(team, TEAM_LINE_UP, taker);
+	team[TEAM_LINE_UP_COUNT] = 1;
+	setPointer(match, MATCH_KEEPERS, keeper); // the away side takes
+	statistics[PENALTIES_TAKEN] = 1;
+	ASSERT_BOOL_EQ(penaltyTaker(team) == taker, true);
+	clearPenaltyCounts(team);
+	ASSERT_BOOL_EQ(penaltyTaker(team) == NULL, true);
+	ShootoutKick kick = {.side = 1};
+	setPointer(match, MATCH_LAST_TOUCH, taker);
+	ASSERT_BOOL_EQ(settlePenalty(match, taker, &kick) || kick.saved, false);
+	setPointer(match, MATCH_LAST_TOUCH, keeper);
+	ASSERT_BOOL_EQ(settlePenalty(match, taker, &kick), false);
+	setPointer(match, MATCH_LAST_TOUCH, taker); // the rebound
+	match[MATCH_CLOCK] = SETTLED_AFTER;
+	ASSERT_BOOL_EQ(settlePenalty(match, taker, &kick) && kick.saved && !kick.scored, true);
+	statistics[PENALTIES_SCORED] = 1; // in off the keeper
+	ASSERT_BOOL_EQ(settlePenalty(match, taker, &kick) && !kick.saved && kick.scored, true);
+}
+
+TEST(waits_for_the_games_own_foul) {
+	_Alignas(void *) static uint8_t match[MATCH_INCIDENT + sizeof(void *)];
+	_Alignas(void *) static uint8_t incident[1024];
+	setPointer(match, MATCH_INCIDENT, incident);
+	const int32_t never = -1;
+	memcpy(match + MATCH_WHISTLE_AT, &never, sizeof never);
+	match[MATCH_CLOCK] = 10;
+	ASSERT_BOOL_EQ(incidentPending(match), false);
+	memset(match + MATCH_WHISTLE_AT, 0, sizeof never);
+	match[MATCH_WHISTLE_AT] = 9; // awarded already
+	ASSERT_BOOL_EQ(incidentPending(match), false);
+	match[MATCH_WHISTLE_AT] = 10; // on the next tick to be played
+	ASSERT_BOOL_EQ(incidentPending(match), true);
+	match[MATCH_WHISTLE_AT] = 9;
+	incident[INCIDENT_REVIEW + 1] = 2;
+	ASSERT_BOOL_EQ(incidentPending(match), true);
+	incident[INCIDENT_REVIEW + 1] = 0;
+	setPointer(incident, INCIDENT_FOULER, match); // advantage
+	ASSERT_BOOL_EQ(incidentPending(match), true);
+}
+
 TEST(per_match_rows_average_to_the_averages) {
 	static const float xg[3] = {0.1F, 0.35F, 0.0F}; // not exact in binary: rounding must not drift
 	static const uint8_t goals[3] = {1, 0, 2};
@@ -806,7 +898,7 @@ TEST(per_match_rows_average_to_the_averages) {
 		L"-players.csv", L"-teams.csv", L"-players-per-match.csv", L"-teams-per-match.csv"};
 	wchar_t paths[4][MAX_PATH];
 	for (size_t i = 0; i < 4; ++i) {
-		ASSERT_BOOL_EQ(siblingPath(output, suffixes[i], paths[i], MAX_PATH), true);
+		ASSERT_BOOL_EQ(matchStats_siblingPath(output, suffixes[i], paths[i], MAX_PATH), true);
 	}
 	static const char *const columns[] = {"xg", "goals"};
 	for (size_t c = 0; c < 2; ++c) {
@@ -839,14 +931,14 @@ TEST(per_match_rows_average_to_the_averages) {
 
 TEST(rejects_truncated_statistics_paths) {
 	wchar_t output[HARNESS_PATH_LENGTH];
-	ASSERT_BOOL_EQ(siblingPath(L"match.csv", L"-players.csv", output, HARNESS_PATH_LENGTH), true);
+	ASSERT_BOOL_EQ(matchStats_siblingPath(L"match.csv", L"-players.csv", output, HARNESS_PATH_LENGTH), true);
 	ASSERT_BOOL_EQ(wcscmp(output, L"match-players.csv") == 0, true);
 	wchar_t longPath[HARNESS_PATH_LENGTH];
 	wmemset(longPath, L'a', HARNESS_PATH_LENGTH - 1);
 	longPath[HARNESS_PATH_LENGTH - 1] = 0;
-	ASSERT_BOOL_EQ(siblingPath(longPath, L"-players.csv", output, HARNESS_PATH_LENGTH), false);
+	ASSERT_BOOL_EQ(matchStats_siblingPath(longPath, L"-players.csv", output, HARNESS_PATH_LENGTH), false);
 	longPath[300] = 0;
-	ASSERT_BOOL_EQ(siblingPath(longPath, L"-players.csv", output, HARNESS_PATH_LENGTH), true);
+	ASSERT_BOOL_EQ(matchStats_siblingPath(longPath, L"-players.csv", output, HARNESS_PATH_LENGTH), true);
 	ASSERT_BOOL_EQ(wcslen(output) == 312, true);
 }
 
@@ -1330,6 +1422,9 @@ void registerDllTests(void) {
 		"DLL splices one side and its fixture reference into another match",
 		test_splices_one_side_and_its_fixture_reference_into_another_match
 	);
+	test_run("DLL records shootout kicks", test_records_shootout_kicks);
+	test_run("DLL settles penalties in a match", test_settles_penalties_in_a_match);
+	test_run("DLL waits for the game's own foul", test_waits_for_the_games_own_foul);
 	test_run("DLL per-match rows average to the averages", test_per_match_rows_average_to_the_averages);
 	buffer_free(&engineOutput);
 }

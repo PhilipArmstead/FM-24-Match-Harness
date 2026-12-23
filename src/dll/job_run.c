@@ -20,6 +20,7 @@
 #include "memory.h"
 #include "profiler.h"
 #include "seed_build.h"
+#include "shootout.h"
 
 #include <stdatomic.h>
 #include <stdio.h>
@@ -34,6 +35,7 @@ typedef struct SeedResult {
 	MatchResult match;
 	double milliseconds;
 	MatchStatsTotals *statistics; // --per-match: this match's statistics until its rows are written
+	Shootout *shootout;           // --shootout: this match's kicks until their rows are written
 } SeedResult;
 
 // Shared by the workers of one job.
@@ -59,6 +61,7 @@ typedef struct Run {
 	MatchStatsTotals *details; // --detailed: player and team statistics summed over the seeds
 	MatchStatsRows rows;       // --per-match: the per-match files, written in seed order
 	bool perMatch;
+	FILE *kicks;              // --shootout: a row per kick, written in seed order; else NULL
 	SeedBuilder *seedBuilder; // rebuilds the input per seed; NULL: patch the seed into the input
 } Run;
 
@@ -234,7 +237,22 @@ static bool playSeed(
 	if (!run->job->humanControl) {
 		match_handToAssistant(match);
 	}
-	match_play(match);
+	bool ok = true;
+	if (run->kicks) {
+		const Job *job = run->job;
+		out->shootout = malloc(sizeof *out->shootout);
+		ok = out->shootout &&
+				 (job->inMatch
+						 ? shootout_playInMatch(match, job->shootoutKicks, job->diveAtOnce, out->shootout)
+						 : shootout_play(
+								 match, job->shootoutKicks, job->rotateTakers, job->diveAtOnce, out->shootout
+							 ));
+		if (!ok) {
+			log_message("seed %u: the penalties failed", seed);
+		}
+	} else {
+		match_play(match);
+	}
 	QueryPerformanceCounter(&end);
 	if (profiler) {
 		double cpuEnd = threadCpuMilliseconds();
@@ -245,8 +263,8 @@ static bool playSeed(
 		);
 	}
 	out->match = match_result(match);
-	bool ok = true;
-	if (run->details) {
+	bool played = ok;
+	if (ok && run->details) {
 		EnterCriticalSection(&run->lock);
 		ok = matchStats_add(run->details, match);
 		LeaveCriticalSection(&run->lock);
@@ -255,7 +273,7 @@ static bool playSeed(
 		out->statistics = calloc(1, sizeof *out->statistics);
 		ok = out->statistics && matchStats_add(out->statistics, match);
 	}
-	if (!ok) {
+	if (played && !ok) {
 		log_message("seed %u: out of memory accumulating player statistics", seed);
 	}
 	out->milliseconds = elapsedMilliseconds(start, end, run->frequency);
@@ -289,6 +307,10 @@ static void writeReadyRows(Run *run) {
 		}
 		if (run->perMatch &&
 				!matchStats_writeRows(&run->rows, result->statistics, result->match.seed)) {
+			ok = false;
+			break;
+		}
+		if (run->kicks && !shootout_writeRows(run->kicks, result->shootout, result->match.seed)) {
 			ok = false;
 			break;
 		}
@@ -405,8 +427,9 @@ static bool openRun(const Job *job, const ByteBuffer *input, Run *run) {
 	run->details = job->detailed ? calloc(1, sizeof *run->details) : NULL;
 	run->csv = _wfopen(job->output, L"wb");
 	run->perMatch = job->perMatch && matchStats_openRows(&run->rows, job->output);
+	run->kicks = job->shootoutKicks ? shootout_openRows(job->output) : NULL;
 	if (!run->results || !run->csv || (job->detailed && !run->details) ||
-			job->perMatch != run->perMatch) {
+			job->perMatch != run->perMatch || (job->shootoutKicks && !run->kicks)) {
 		log_message("out of memory, or cannot open the output files");
 		free(run->results);
 		free(run->details);
@@ -415,6 +438,9 @@ static bool openRun(const Job *job, const ByteBuffer *input, Run *run) {
 		}
 		if (run->perMatch) {
 			(void)matchStats_closeRows(&run->rows);
+		}
+		if (run->kicks) {
+			(void)fclose(run->kicks);
 		}
 		return false;
 	}
@@ -439,6 +465,10 @@ static bool closeRun(Run *run) {
 		log_message("cannot finish writing the per-match statistics");
 		ok = false;
 	}
+	if (run->kicks && fclose(run->kicks) != 0) {
+		log_message("cannot finish writing the kicks");
+		ok = false;
+	}
 	DeleteCriticalSection(&run->lock);
 	if (run->details) {
 		matchStats_free(run->details);
@@ -457,4 +487,6 @@ static void freeStatistics(SeedResult *result) {
 		free(result->statistics);
 		result->statistics = NULL;
 	}
+	free(result->shootout);
+	result->shootout = NULL;
 }

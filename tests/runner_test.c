@@ -199,6 +199,33 @@ TEST(parses_per_match_and_verify_options) {
 	ASSERT_BOOL_EQ(parseRunArguments(4, missing, &options), false);
 }
 
+TEST(parses_the_shootout_option) {
+	wchar_t *arguments[] = {L"fm24ctl.exe", L"run", L"in.json", L"--shootout", L"50", NULL};
+	RunOptions options;
+	ASSERT_BOOL_EQ(parseRunArguments(5, arguments, &options) && options.shootout == 50, true);
+	wchar_t *const invalid[] = {L"0", L"101", L"-1", L"5x", L""};
+	for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+		arguments[4] = invalid[i];
+		ASSERT_BOOL_EQ(parseRunArguments(5, arguments, &options), false);
+	}
+	ASSERT_BOOL_EQ(parseRunArguments(4, arguments, &options), false);
+	wchar_t *rotate[] = {
+		L"fm24ctl.exe", L"run", L"in.json", L"--rotate-takers", L"--shootout", L"50", NULL};
+	ASSERT_BOOL_EQ(parseRunArguments(6, rotate, &options) && options.rotateTakers, true);
+	ASSERT_BOOL_EQ(options.diveAtOnce, false);
+	ASSERT_BOOL_EQ(parseRunArguments(4, rotate, &options), false); // no shootout
+	rotate[3] = L"--dive-at-once";
+	ASSERT_BOOL_EQ(parseRunArguments(6, rotate, &options) && options.diveAtOnce, true);
+	ASSERT_BOOL_EQ(parseRunArguments(4, rotate, &options), false);
+	wchar_t *inMatch[] = {
+		L"fm24ctl.exe", L"run", L"in.json", L"--in-match", L"--shootout", L"10", L"--rotate-takers", NULL};
+	ASSERT_BOOL_EQ(parseRunArguments(6, inMatch, &options) && options.inMatch, true);
+	ASSERT_BOOL_EQ(parseRunArguments(4, inMatch, &options), false); // no shootout
+	ASSERT_BOOL_EQ(parseRunArguments(7, inMatch, &options), false); // nor with everyone in turn
+	inMatch[5] = L"11"; // too many goals for the game
+	ASSERT_BOOL_EQ(parseRunArguments(6, inMatch, &options), false);
+}
+
 TEST(parses_player_ids_and_blocks) {
 	char text[64];
 	static const wchar_t *const invalidIds[] = {L"", L"0", L"-1", L" 1", L"1x", L"4294967296"};
@@ -517,6 +544,7 @@ void registerRunnerTests(void) {
 		"runner verifies results ignoring only the timing column",
 		test_verifies_results_ignoring_only_the_timing_column
 	);
+	test_run("runner parses --shootout", test_parses_the_shootout_option);
 	test_run("runner parses --per-match and --verify", test_parses_per_match_and_verify_options);
 	test_run(
 		"runner reads development files as job values", test_reads_development_files_as_job_values

@@ -41,11 +41,15 @@ typedef struct Job {
 	uint32_t *seeds;                              // run
 	size_t seedCount;
 	unsigned threads;         // run: worker threads (1..HARNESS_MAX_THREADS)
+	unsigned shootoutKicks;   // run: force a shootout of this many kicks a side (0: none)
 	uintptr_t progressWindow; // run: optional viewer window receiving HARNESS_PROGRESS_MESSAGE
 	bool keepSeed;            // run: play the input's own seed once
 	bool detailed;            // run: also write per-player and per-team statistics (match_stats.h)
 	bool perMatch;            // run: also write those statistics one row per match (with detailed)
 	bool humanControl; // run: keep the input's "human in control" flags (no AI in-match changes)
+	bool rotateTakers; // run: everyone takes turns in the shootout, not one player a side
+	bool diveAtOnce;   // run: in the shootout, keepers dive without a leftover delay
+	bool inMatch;      // run: the shootout's kicks are penalties during the match instead
 	bool keepBuild;    // run: patch each seed into the input instead of rebuilding it per seed
 	bool hasSeed;      // build_next: use `seed` instead of a clock value
 	bool full;         // build_next, replace: also write the research keys in a JSON config
