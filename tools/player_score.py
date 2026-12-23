@@ -9,6 +9,7 @@ Run with FM24 running and idle (any directory):
     python -I tools/player_score.py 48037822 DC
     python -I tools/player_score.py 28108035 FB
     python -I tools/player_score.py 43125343 IF
+    python -I tools/player_score.py 28049320 PEN
 
 Prints:
 - goals/match: expected change in his team's goal difference per match against the
@@ -31,6 +32,9 @@ FB: Full-Back (attack), left or right, from results/role_weights/fb-attack/weigh
 
 IF: Inside Forward (attack), left or right: the FM27 IF weights on straight lines, which beat our own fit on 12 real
 players (KB "FM24 Inside Forward (Attack) — Attribute Weights"), in goals/match by the random profiles' scale.
+
+PEN: penalty taker, for match penalties and shootouts. Not goals/match but a weighted average on the 1-20 scale, from
+results/penalties/ (KB "FM24 Penalties — Experiment Design"); it put all 55 clear pairs of 14 real takers in order.
 
 AF weights come from results/role_weights/ (KB "FM24 Advanced Forward — Attribute Weights"):
 per shown point, pooled over three opponents, fitted on team xG difference plus the
@@ -157,6 +161,10 @@ OWN_GOALS = {
     },
 }
 
+# Penalty taker (penalties.py fit --label full): a weighted average of the shown values. Pressure is worth 0.57 of
+# Penalty Taking in shootouts and in match penalties alike; no other attribute was clear of zero.
+PENALTY_TAKER = {"penalty_taking": 100, "pressure": 57}
+
 
 def load_ratings(player):
     """Ratings u8map and name, from a get-player JSON file or a unique ID (via fm24ctl)."""
@@ -232,6 +240,11 @@ def own_goals(ratings, role, penalties=False):
     return model["base"] * math.exp(total) + penalties * model["penalties"]
 
 
+def penalty_taker(ratings):
+    """Penalty taker score, 1-20."""
+    return sum(w * shown(ratings, a) for a, w in PENALTY_TAKER.items()) / sum(PENALTY_TAKER.values())
+
+
 def self_test():
     w = ROLES["AF"]
     top = {a: (100 if v > 0 else 5) for a, v in w.items() if a not in ("weak_foot", "leap") and "*" not in a}
@@ -269,6 +282,8 @@ def self_test():
     assert abs(score(ten_if, iw)[0]) < 1e-12 and min(iw.values()) >= 0
     fast = {**ten_if, "pace": 100, "acceleration": 100}  # (10 + 9) x (10 + 9) x 12.5 / 361 x scale - 81 x the product
     assert abs(score(fast, iw)[0] - 10 * (iw["pace"] + iw["acceleration"]) - 100 * iw["pace*acceleration"]) < 1e-12
+    assert abs(penalty_taker({"penalty_taking": 80, "pressure": 35}) - 1999 / 157) < 1e-12
+    assert abs(penalty_taker({"penalty_taking": 65, "pressure": 80}) - 2212 / 157) < 1e-12
     gk = ROLES["GK"]
     ten_gk = {**{a: 50 for a in gk}, "left_foot": 50, "right_foot": 100}
     assert abs(score(ten_gk, gk)[0]) < 1e-12
@@ -278,11 +293,15 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("player", help="person unique ID, or a `fm24ctl get-player` JSON file")
-    parser.add_argument("role", type=str.upper, choices=sorted(ROLES))
+    parser.add_argument("role", type=str.upper, choices=sorted([*ROLES, "PEN"]))
     args = parser.parse_args()
     self_test()
-    weights = ROLES[args.role]
     ratings, name = load_ratings(args.player)
+    if args.role == "PEN":
+        print(f"{name} as a penalty taker: {penalty_taker(ratings):.1f}/20 ("
+              + ", ".join(f"{a.replace('_', ' ')} {displayed(ratings, a)}" for a in PENALTY_TAKER) + ")")
+        return
+    weights = ROLES[args.role]
     goals, rating, parts = score(ratings, weights, BENDS.get(args.role))
     # a product has no single value to show, so its part goes to its first attribute
     for t in [t for t in parts if "*" in t]:
