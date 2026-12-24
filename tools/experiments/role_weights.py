@@ -12,11 +12,12 @@ Run from bin/ on Windows, with the harness built there and FM24 idle after
     python -I ../tools/experiments/role_weights.py fit --label gk-sk
     python -I ../tools/experiments/role_weights.py design --slot 4 8 --role fb --opponent Woking --profiles 100 --seeds 1-20 --label fb-attack/Woking --keep-build
     python -I ../tools/experiments/role_weights.py design --slot 5 10 --role if --opponent Woking --profiles 100 --seeds 1-20 --label if-attack/Woking --keep-build
+    python -I ../tools/experiments/role_weights.py design --slot 6 --side away --opponent Woking --profiles 150 --seeds 1-20 --label am-attack/Woking --keep-build
     python -I ../tools/experiments/role_weights.py score 2000040347 2000334661
 
-design: exports the next fixture (seed 42), replaces the away side with --opponent
-(omit it to keep the real opponent), then plays --profiles random profiles of
-home.player[slot]. Each profile draws every attribute in VARIED independently and
+design: exports the next fixture (seed 42), replaces the away side with --opponent (the home
+side with --side away; omit it to keep the real opponent), then plays --profiles random profiles of
+<side>.player[slot]. Each profile draws every attribute in VARIED independently and
 uniformly from shown 5-20; the rest stay as the player has them. Every profile
 plays the same seeds with --human-control (no substitutions, so the player plays
 the full match). One row per profile is appended to
@@ -141,21 +142,22 @@ def term(shown, name):
     return math.prod((max(shown["jumping_reach"], 10) if a == "leap" else shown[a]) - 10 for a in name.split("*"))
 
 
-def ratings_of(fixture, slot):
-    name = f"home.player[{slot}].ratings"
+def ratings_of(fixture, slot, side="home"):
+    name = f"{side}.player[{slot}].ratings"
     field = next((x for x in fixture["fields"] if x.get("name") == name), None)
     if field is None:
         raise ValueError(f"{name}: not in the fixture")
     return field["u8map"]
 
 
-def uid_of(fixture, slot):
-    return next(x["u32"] for x in fixture["fields"] if x.get("name") == f"home.player[{slot}].person_uid")
+def uid_of(fixture, slot, side="home"):
+    return next(x["u32"] for x in fixture["fields"] if x.get("name") == f"{side}.player[{slot}].person_uid")
 
 
-def play(fm24ctl, fixture_path, seeds, count, uid, *flags, stats=(), others=None):
+def play(fm24ctl, fixture_path, seeds, count, uid, *flags, stats=(), others=None, side="home"):
     """Plays the fixture; returns the outcome row (plus the player's `stats`) and deletes the run's files.
-    others: {prefix: uid} of more home players, whose PLAYER_OUTCOMES and `stats` are added as "<prefix>_<name>"."""
+    "for" and "against" are from `side`'s view (the human's side).
+    others: {prefix: uid} of more players on `side`, whose PLAYER_OUTCOMES and `stats` are added as "<prefix>_<name>"."""
     output = fixture_path.with_suffix(".csv")
     fm24ctl_run(fm24ctl, "run", fixture_path, seeds, output, "--detailed", "--human-control", *flags)
     players = output.with_name(output.stem + "-players.csv")
@@ -165,18 +167,19 @@ def play(fm24ctl, fixture_path, seeds, count, uid, *flags, stats=(), others=None
     if finished != count:
         raise ValueError(f"{output}: {finished} of {count} matches finished")
     with teams.open(encoding="utf-8", newline="") as f:
-        side = {r["side"]: r for r in csv.DictReader(f)}
+        sides = {r["side"]: r for r in csv.DictReader(f)}
+    other = "away" if side == "home" else "home"
     with players.open(encoding="utf-8", newline="") as f:
-        home = {int(r["person_uid"]): r for r in csv.DictReader(f) if r["side"] == "home"}
+        home = {int(r["person_uid"]): r for r in csv.DictReader(f) if r["side"] == side}
     for u in (uid, *(others or {}).values()):
         if u not in home:
             raise ValueError(f"{players}: player {u} has no row")
     me = home[uid]
     row = {
-        "xg_for": side["home"]["xg"],
-        "xg_against": side["away"]["xg"],
-        "goals_for": side["home"]["goals"],
-        "goals_against": side["away"]["goals"],
+        "xg_for": sides[side]["xg"],
+        "xg_against": sides[other]["xg"],
+        "goals_for": sides[side]["goals"],
+        "goals_against": sides[other]["goals"],
         "minutes": float(me["minutes"]),
         **{k: me[STAT_SOURCE.get(k, k)] for k in ("rating", "goals", "xg", "xa", "assists", "shots", *stats)},
     }
@@ -205,16 +208,16 @@ def design(args):
     if not base.is_file():
         export = directory / "export.json"
         fm24ctl_run(fm24ctl, "get-next-fixture", export, "--seed", "42")
-        if args.opponent:
-            fm24ctl_run(fm24ctl, "replace-away", export, args.opponent, base)
+        if args.opponent:  # the opponent replaces the side that isn't ours
+            fm24ctl_run(fm24ctl, "replace-home" if args.side == "away" else "replace-away", export, args.opponent, base)
         else:
             export.replace(base)
     with base.open(encoding="utf-8") as f:
         fixture = json.load(f)
     slots, key = args.slot, "+".join(map(str, args.slot))
     for slot in slots:
-        ratings_of(fixture, slot)  # fails early on a bad slot
-    uids = [uid_of(fixture, slot) for slot in slots]
+        ratings_of(fixture, slot, args.side)  # fails early on a bad slot
+    uids = [uid_of(fixture, slot, args.side) for slot in slots]
     table = directory / "profiles.csv"
     # the first slot's columns are unprefixed, as with one slot; each other slot's are "<slot>_<name>"
     gk = args.role == "gk"
@@ -244,11 +247,11 @@ def design(args):
         with base.open(encoding="utf-8") as f:
             fixture = json.load(f)
         for slot, values in zip(slots, shown):
-            apply_profile(ratings_of(fixture, slot), values)
+            apply_profile(ratings_of(fixture, slot, args.side), values)
         with variant.open("w", encoding="utf-8") as f:
             json.dump(fixture, f, ensure_ascii=False)
         row = play(fm24ctl, variant, args.seeds, count, uids[0], *(["--keep-build"] if args.keep_build else []),
-                   stats=stats, others=dict(zip(map(str, slots[1:]), uids[1:])))
+                   stats=stats, others=dict(zip(map(str, slots[1:]), uids[1:])), side=args.side)
         extra = {f"{slot}_{a}": v for slot, values in zip(slots[1:], shown[1:]) for a, v in values.items()}
         with table.open("a", encoding="utf-8", newline="") as f:
             csv.DictWriter(f, fieldnames=header).writerow({"profile": i, "slot": key, "seeds": args.seeds, **shown[0], **extra, **row})
@@ -424,7 +427,8 @@ def main():
     sub = parser.add_subparsers(dest="mode", required=True)
     d = sub.add_parser("design")
     d.add_argument("--slot", type=int, nargs="+", required=True,
-                   help="home.player index (= tactic slot) to vary; several for one role played twice, each with its own profile")
+                   help="player index (= tactic slot) on --side to vary; several for one role played twice, each with its own profile")
+    d.add_argument("--side", choices=("home", "away"), default="home", help="the human's side, whose slot is varied")
     d.add_argument("--opponent", help="away team for replace-away (ID or short name); omit for the real opponent")
     d.add_argument("--profiles", type=int, default=400)
     d.add_argument("--seeds", default="1-50")

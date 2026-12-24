@@ -9,6 +9,7 @@ Run with FM24 running and idle (any directory):
     python -I tools/player_score.py 48037822 DC
     python -I tools/player_score.py 28108035 FB
     python -I tools/player_score.py 43125343 IF
+    python -I tools/player_score.py 91187679 AM
     python -I tools/player_score.py 28049320 PEN
 
 Prints:
@@ -32,6 +33,9 @@ FB: Full-Back (attack), left or right, from results/role_weights/fb-attack/weigh
 
 IF: Inside Forward (attack), left or right: the FM27 WM / W weights on straight lines, which beat our own fit on 12 real
 players (KB "FM24 Inside Forward (Attack) — Attribute Weights"), in goals/match by the random profiles' scale.
+
+AM: Attacking Midfielder (attack): the FM27 AM weights on straight lines, which put all 72 clear pairs of 24 real players
+in order (KB "FM24 Attacking Midfielder (Attack) — Attribute Weights"), in goals/match by the random profiles' scale.
 
 PEN: penalty taker, for match penalties and shootouts. Not goals/match but a weighted average on the 1-20 scale, from
 results/penalties/ (KB "FM24 Penalties — Experiment Design"); it put all 55 clear pairs of 14 real takers in order.
@@ -135,6 +139,17 @@ ROLES = {
         "finishing": 0.0048937, "balance": 0.0035762, "long_shots": 0.0035762, "pressure": 0.0033409,
         "consistency": 0.0025410, "agility": 0.0022586, "work_rate": 0.0019292, "professionalism": 0.0015058,
         "weak_foot": 0.0014587, "vision": 0.0009882, "sportsmanship": 0.0007999, "pace*acceleration": 0.000123828,
+    },
+    # Attacking Midfielder (attack), AMC: FM27's AM weights on straight lines, (shown - 1) / 19, with its 12.25 x pace x
+    # acceleration synergy, times 0.0026831 goals/match per point (the random profiles' scale: 1,135 profiles, Warrington
+    # away, slot 6). Written per point from 10 as the IF. Checked on 24 real AMs (am_players.py, real/ and new/): all 72
+    # clear pairs in order, line RMS 0.027 and 0.023 (their predictions.csv `fm27_line` used the pilot's scale, 0.0028077).
+    "AM": {
+        "pace": 0.0136702, "acceleration": 0.0128229, "jumping_reach": 0.0066372, "stamina": 0.0064960,
+        "anticipation": 0.0046602, "dribbling": 0.0044130, "strength": 0.0043424, "concentration": 0.0035657,
+        "finishing": 0.0034951, "balance": 0.0026478, "long_shots": 0.0025419, "pressure": 0.0025066,
+        "agility": 0.0021183, "consistency": 0.0019064, "work_rate": 0.0014828, "professionalism": 0.0011297,
+        "weak_foot": 0.0010591, "vision": 0.0009885, "sportsmanship": 0.0006002, "pace*acceleration": 0.000091048,
     },
 }
 
@@ -282,6 +297,11 @@ def self_test():
     assert abs(score(ten_if, iw)[0]) < 1e-12 and min(iw.values()) >= 0
     fast = {**ten_if, "pace": 100, "acceleration": 100}  # (10 + 9) x (10 + 9) x 12.5 / 361 x scale - 81 x the product
     assert abs(score(fast, iw)[0] - 10 * (iw["pace"] + iw["acceleration"]) - 100 * iw["pace*acceleration"]) < 1e-12
+    aw = ROLES["AM"]
+    assert abs(score(ten_if, aw)[0]) < 1e-12 and min(aw.values()) >= 0
+    fast = {**ten_if, "pace": 100, "acceleration": 100}
+    assert abs(score(fast, aw)[0] - 10 * (aw["pace"] + aw["acceleration"]) - 100 * aw["pace*acceleration"]) < 1e-12
+    assert abs(aw["pace"] - 91 * 0.0026831 / 19 - 9 * aw["pace*acceleration"]) < 1e-6  # FM27's 91 plus 9 x the synergy
     assert abs(penalty_taker({"penalty_taking": 80, "pressure": 35}) - 1999 / 157) < 1e-12
     assert abs(penalty_taker({"penalty_taking": 65, "pressure": 80}) - 2212 / 157) < 1e-12
     gk = ROLES["GK"]

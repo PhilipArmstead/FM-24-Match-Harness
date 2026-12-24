@@ -47,7 +47,8 @@ import role_weights as rw
 FOLDER = rw.RESULTS / "dm-support"
 REAL = FOLDER / "real"
 OPPONENTS = ("Woking", "Walsall", "Arsenal")
-SLOT, OTHER = 2, 7
+SLOT, OTHER = 2, 7  # OTHER None: the role has one slot
+SIDE = "home"  # the human's side
 BATCH = 100
 LEVELS = ("condition", "sharpness[0]", "sharpness[1]", "fatigue")
 BASELINE_NAME = "Tinubu"
@@ -140,7 +141,7 @@ def fixture_of(opponent):
 def profile_scales():
     """{formula: goals per match per raw point}: the profile outcome (as `fit`) on both slots' summed score."""
     fixture = fixture_of(OPPONENTS[0])
-    prefixes = [f"home.player[{s}]." for s in (SLOT, OTHER)]
+    prefixes = [f"{SIDE}.player[{s}]." for s in (SLOT, OTHER) if s is not None]
     base = [inputs(fixture["fields"], p) for p in prefixes]
     rows, y = [], []
     for o in OPPONENTS:
@@ -175,8 +176,8 @@ def describe(q, fields):
 
 def baseline_scores():
     fields = fixture_of(OPPONENTS[0])["fields"]
-    q = inputs(fields, f"home.player[{SLOT}].")
-    return raw_scores(q), describe(q, [x for x in fields if x.get("name", "").startswith(f"home.player[{SLOT}].")])
+    q = inputs(fields, f"{SIDE}.player[{SLOT}].")
+    return raw_scores(q), describe(q, [x for x in fields if x.get("name", "").startswith(f"{SIDE}.player[{SLOT}].")])
 
 
 def candidates(_args):
@@ -231,17 +232,17 @@ def make_fixture(fm24ctl, opponent, uid):
     if uid is None:
         fixture = af.load(base)
     else:
-        levels = {x["name"]: x["u16"] for x in af.load(base)["fields"] if x.get("name") in {f"home.player[{SLOT}].{n}" for n in LEVELS}}
+        levels = {x["name"]: x["u16"] for x in af.load(base)["fields"] if x.get("name") in {f"{SIDE}.player[{SLOT}].{n}" for n in LEVELS}}
         player = af.load(player_file(uid))
         for x in player["fields"]:
             if x.get("name") in LEVELS:
-                x["u16"] = levels[f"home.player[{SLOT}].{x['name']}"]
+                x["u16"] = levels[f"{SIDE}.player[{SLOT}].{x['name']}"]
         levelled = REAL / "levelled.json"
         af.save(player, levelled)
-        rw.fm24ctl_run(fm24ctl, "inject-player", base, f"home.player[{SLOT}]", levelled, output)
+        rw.fm24ctl_run(fm24ctl, "inject-player", base, f"{SIDE}.player[{SLOT}]", levelled, output)
         levelled.unlink()
         fixture = af.load(output)
-    next(x for x in fixture["fields"] if x.get("name") == f"home.player[{SLOT}].morale")["u8"] = 18
+    next(x for x in fixture["fields"] if x.get("name") == f"{SIDE}.player[{SLOT}].morale")["u8"] = 18
     af.save(fixture, output)
     return output
 
@@ -251,12 +252,12 @@ def replay_profile():
     fm24ctl = rw.find_fm24ctl()
     stored = next(r for r in af.rows_of(FOLDER / OPPONENTS[0] / "profiles.csv") if r["profile"] == "0")
     fixture = fixture_of(OPPONENTS[0])
-    for k, slot in enumerate((SLOT, OTHER)):
-        rw.apply_profile(rw.ratings_of(fixture, slot), rw.profile(k))
+    for k, slot in enumerate(s for s in (SLOT, OTHER) if s is not None):
+        rw.apply_profile(rw.ratings_of(fixture, slot, SIDE), rw.profile(k))
     variant = REAL / "replay.json"
     af.save(fixture, variant)
-    row = rw.play(fm24ctl, variant, stored["seeds"], rw.seed_count(stored["seeds"]), rw.uid_of(fixture, SLOT), "--keep-build",
-                  others={str(OTHER): rw.uid_of(fixture, OTHER)})
+    row = rw.play(fm24ctl, variant, stored["seeds"], rw.seed_count(stored["seeds"]), rw.uid_of(fixture, SLOT, SIDE), "--keep-build",
+                  others={} if OTHER is None else {str(OTHER): rw.uid_of(fixture, OTHER, SIDE)}, side=SIDE)
     variant.unlink()
     changed = {k: (stored[k], str(v)) for k, v in row.items() if stored[k] != str(v)}
     if changed:
@@ -280,8 +281,8 @@ def play(args):
             continue
         variant.write_bytes(make_fixture(fm24ctl, opponent, uid).read_bytes())
         first = 2001 + batch * BATCH
-        me = uid or rw.uid_of(fixture_of(opponent), SLOT)
-        row = rw.play(fm24ctl, variant, f"{first}-{first + BATCH - 1}", BATCH, me, "--keep-build")
+        me = uid or rw.uid_of(fixture_of(opponent), SLOT, SIDE)
+        row = rw.play(fm24ctl, variant, f"{first}-{first + BATCH - 1}", BATCH, me, "--keep-build", side=SIDE)
         af.append(table, {"opponent": opponent, "uid": key, "batch": batch, **row})
         print(f"batch {batch} {opponent} {PLAYERS.get(uid, BASELINE_NAME)}: {af.outcome(row):+.3f}", flush=True)
     variant.unlink(missing_ok=True)
