@@ -32,7 +32,8 @@ FB: Full-Back (attack), left or right, from results/role_weights/fb-attack/weigh
 (Attack) — Attribute Weights").
 
 IF: Inside Forward (attack), left or right: the FM27 WM / W weights on straight lines, which beat our own fit on 12 real
-players (KB "FM24 Inside Forward (Attack) — Attribute Weights"), in goals/match by the random profiles' scale.
+players (KB "FM24 Inside Forward (Attack) — Attribute Weights"), in goals/match by the random profiles' scale. Jumping
+Reach above 10 is our own measurement, about twice FM27's.
 
 AM: Attacking Midfielder (attack): the FM27 AM weights on straight lines, which put all 72 clear pairs of 24 real players
 in order (KB "FM24 Attacking Midfielder (Attack) — Attribute Weights"), in goals/match by the random profiles' scale.
@@ -108,6 +109,8 @@ ROLES = {
     # seeds (role_weights.py fit --label bpd-defend), pulled towards PL 3.1 and FM27 by cross-validation (bpd_players.py
     # weights, weights-side-right.csv). Jumping Reach and Heading are those of the one who goes up for set pieces (the
     # right one here); for the other they are worth less than half. Checked on 24 real centre-backs: all 189 clear pairs.
+    # For a centre-back who stays back at corners, only three differ: leap 0.01182, heading 0.00149, heading*leap -0.00045
+    # (weights-side-left.csv). FM-Player-Rater scores that one and shows the difference as its "Corner target" column.
     "DC": {
         "leap": 0.02688, "pace": 0.01414, "acceleration": 0.01286, "dribbling": 0.00530, "balance": 0.00425,
         "concentration": 0.00327, "anticipation": 0.00317, "strength": 0.00313, "work_rate": 0.00253,
@@ -132,9 +135,11 @@ ROLES = {
     # Inside Forward (attack), AML or AMR: FM27's WM / W weights on straight lines, (shown - 1) / 19, with its
     # 12.5 x pace x acceleration synergy, times 0.003576 goals/match per point (the random profiles' scale, slots 5 and 10).
     # Written per point from 10: weight x 0.003576 / 19; the synergy gives the product term and 9 x it on pace and
-    # acceleration. Repeats results/role_weights/if-attack/real/right/predictions.csv `fm27_line` (all 48 clear pairs in order).
+    # acceleration. Repeats results/role_weights/if-attack/real/right/predictions.csv `fm27_line` (all 48 clear pairs in order)
+    # but for "leap" (2026-12-25): above 10, Jumping Reach is worth 0.0184 in all, the mean of our two sets of random profiles
+    # (0.0166 and 0.0202), confirmed on 12 new real players (if-attack/unseen/). 0.0097890 is that less FM27's 0.0086110.
     "IF": {
-        "pace": 0.0199364, "acceleration": 0.0163132, "stamina": 0.0092227, "jumping_reach": 0.0086110,
+        "pace": 0.0199364, "acceleration": 0.0163132, "leap": 0.0097890, "stamina": 0.0092227, "jumping_reach": 0.0086110,
         "dribbling": 0.0068700, "anticipation": 0.0066818, "strength": 0.0055525, "concentration": 0.0052231,
         "finishing": 0.0048937, "balance": 0.0035762, "long_shots": 0.0035762, "pressure": 0.0033409,
         "consistency": 0.0025410, "agility": 0.0022586, "work_rate": 0.0019292, "professionalism": 0.0015058,
@@ -297,6 +302,8 @@ def self_test():
     assert abs(score(ten_if, iw)[0]) < 1e-12 and min(iw.values()) >= 0
     fast = {**ten_if, "pace": 100, "acceleration": 100}  # (10 + 9) x (10 + 9) x 12.5 / 361 x scale - 81 x the product
     assert abs(score(fast, iw)[0] - 10 * (iw["pace"] + iw["acceleration"]) - 100 * iw["pace*acceleration"]) < 1e-12
+    assert abs(score({**ten_if, "jumping_reach": 100}, iw)[0] - 10 * 0.0184) < 1e-12
+    assert abs(score({**ten_if, "jumping_reach": 25}, iw)[0] + 5 * 0.0086110) < 1e-12
     aw = ROLES["AM"]
     assert abs(score(ten_if, aw)[0]) < 1e-12 and min(aw.values()) >= 0
     fast = {**ten_if, "pace": 100, "acceleration": 100}
@@ -326,6 +333,8 @@ def main():
     # a product has no single value to show, so its part goes to its first attribute
     for t in [t for t in parts if "*" in t]:
         parts[t.split("*")[0]] += parts.pop(t)
+    if "leap" in parts and "jumping_reach" in parts:  # the Inside Forward's two slopes
+        parts["jumping_reach"] += parts.pop("leap")
     order = sorted(parts, key=parts.get, reverse=True)
     print(f"{name} as {args.role}: {goals:+.3f} goals/match vs an all-10 player, rating {rating:.0f}/100")
     if args.role in OWN_GOALS:
