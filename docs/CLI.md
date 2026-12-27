@@ -402,6 +402,22 @@ instead, with whole values: `seed`, `month`, then the same player values.
 | `progress_strength` … `progress_set_pieces` (11) | training progress, `-100` to `50`                                                         |
 | the 69 ratings by name                           | the game's 1–100 scale (divide by 5 for the 1–20 scale shown in the game); positions 1–20 |
 | `personality.adaptability` … `personality.controversy` (8) | 1–20; Determination is among the ratings, on 1–100     |
+| `rating_<role>_average`, `rating_<role>_difference` (7 roles) | role ratings, below |
+
+The role ratings are FM-Player-Rater's: the expected change in the team's goal
+difference per match against a player with 10 in every attribute, to four
+decimal places. The roles are `sweeper_keeper`, `full_back`,
+`ball_playing_defender`, `defensive_midfielder`, `attacking_midfielder`,
+`inside_forward` and `advanced_forward`. `average` is the rating at that row's
+month averaged over all the seeds, so month `0` has the rating before any
+development, and `difference` is the change since month `0`. With
+`--per-seed-breakdown` they are still averages, so every seed's row for a month
+has the same ones.
+
+A rating is blank while the player's familiarity, averaged over the seeds, is
+below 15 in the role's position (either side for `full_back` and
+`inside_forward`). A role learned during the simulation therefore has an
+`average` from the month it reaches 15, and no `difference`.
 
 Players who are also staff, and players the game does not develop, are
 refused.

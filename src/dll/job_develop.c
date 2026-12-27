@@ -3,8 +3,9 @@
 
 // Job "develop": a player's training and development simulated month by month with the game's own
 // routine (RVA_PLAYER_DEVELOP), each month's result being the next month's input. The output CSV
-// has one row per seed and month, month 0 being the starting values. The game's date moves on to
-// each month's real development day while the routine runs (then back), so the player ages and
+// has one row per month, averaged over the seeds, or one per seed and month; month 0 is the
+// starting values. Each row ends with the role ratings (role_ratings.h). The game's date moves on
+// to each month's real development day while the routine runs (then back), so the player ages and
 // trains the weeks being predicted, and what the routine ties to calendar months (mentoring) falls
 // in the right ones.
 //
@@ -26,6 +27,7 @@
 #include "log.h"
 #include "memory.h"
 #include "rng.h"
+#include "role_ratings.h"
 #include "schedule.h"
 #include "sharpness.h"
 #include "slug.h"
@@ -40,7 +42,9 @@ enum {
 	PERSONALITY_TRAITS = DEVELOPMENT_CONTROVERSY - DEVELOPMENT_ADAPTABILITY + 1,
 	// Values per CSV row after its first two columns: CA, PA, weight, height, sharpness, progress,
 	// ratings, personality.
-	ROW_VALUES = 5 + TRAINING_CATEGORY_COUNT + PLAYER_RATING_COUNT + PERSONALITY_TRAITS,
+	ROW_FIRST_RATING = 5 + TRAINING_CATEGORY_COUNT,
+	ROW_VALUES = ROW_FIRST_RATING + PLAYER_RATING_COUNT + PERSONALITY_TRAITS,
+	SUM_VALUES = ROW_VALUES + ROLE_RATING_COUNT, // a month's sums: the row's, then the role ratings
 	// u8 in the subobject at [[player+8]+8]: the scheduler skips development while 0x20 is set.
 	DEVELOPMENT_FLAGS_BYTE = 0x142,
 	NO_DEVELOPMENT = 0x20,
@@ -64,7 +68,9 @@ typedef struct Simulation {
 	unsigned months;
 	FILE *csv;
 	bool perSeed;                    // one row per seed and month, not averages
-	double *sums;                    // averages: (months + 1) x ROW_VALUES sums
+	double *sums;                    // (months + 1) x SUM_VALUES, over the seeds
+	int16_t *rows;                   // perSeed: seedCount x (months + 1) x ROW_VALUES, else NULL
+	size_t rowCount;                 // rows recorded so far
 	bool written;                    // every row was written
 	const DevelopmentValues *values; // from a development file, or NULL
 	DevelopmentSnapshot before;      // the file's fields before `values` were applied
@@ -99,8 +105,8 @@ static void planInjuries(Simulation *sim);
 static void swapInjuries(Simulation *sim, bool dropHealed, InjuryList *list);
 static bool restoreInjuries(const InjuryList *list);
 static bool writeHeader(FILE *csv, bool perSeed);
-static bool recordRow(Simulation *sim, uint32_t seed, unsigned month);
-static bool writeAverages(Simulation *sim);
+static void recordRow(Simulation *sim, unsigned month);
+static bool writeRows(const Simulation *sim);
 
 // Finds a player the routine can develop; on failure writes the job result and returns false.
 bool develop_findPlayer(
@@ -209,16 +215,32 @@ static void readSchedule(void *context) {
 	current->found = schedule_readCurrent(current->player, current->sessions);
 }
 
-// A zeroed Simulation, with room for the averages unless the job wants a row per seed.
-static Simulation *newSimulation(const Job *job) {
+static void freeSimulation(Simulation *sim) {
+	if (sim) {
+		free(sim->sums);
+		free(sim->rows);
+		free(sim);
+	}
+}
+
+// A zeroed Simulation with room for its results, or NULL without the memory.
+// shortcut: per-seed rows are held until the end, as each ends with averages over every seed (about
+// 190 bytes a row); write them to a temporary file if runs of millions of rows are needed.
+static Simulation *
+newSimulation(const uint32_t *seeds, size_t seedCount, unsigned months, bool perSeed) {
 	Simulation *sim = calloc(1, sizeof *sim);
 	if (!sim) {
 		return NULL;
 	}
-	sim->perSeed = job->perSeedBreakdown;
-	if (!sim->perSeed &&
-			!(sim->sums = calloc(((size_t)job->months + 1) * ROW_VALUES, sizeof *sim->sums))) {
-		free(sim);
+	size_t rowsPerSeed = (size_t)months + 1;
+	sim->seeds = seeds;
+	sim->seedCount = seedCount;
+	sim->months = months;
+	sim->perSeed = perSeed;
+	sim->sums = calloc(rowsPerSeed * SUM_VALUES, sizeof *sim->sums);
+	sim->rows = perSeed ? calloc(seedCount * rowsPerSeed, ROW_VALUES * sizeof *sim->rows) : NULL;
+	if (!sim->sums || (perSeed && !sim->rows)) {
+		freeSimulation(sim);
 		return NULL;
 	}
 	return sim;
@@ -239,23 +261,22 @@ void jobs_develop(const Job *job) {
 		free(values);
 		return;
 	}
-	Simulation *sim = newSimulation(job);
+	Simulation *sim = newSimulation(job->seeds, job->seedCount, job->months, job->perSeedBreakdown);
 	uint8_t *manager = NULL;
 	uint8_t today[4];
-	if (!sim || !memory_readPointer(game_address(RVA_TRAINING_MANAGER), 0, &manager) || !manager ||
-			!memory_read(manager + TRAINING_MANAGER_WEEK, &sim->week, sizeof sim->week) ||
-			!memory_read(player, sim->original, sizeof sim->original) ||
-			!memory_readU32(person, PERSON_ROW_ID, &sim->id) ||
-			!memory_read(game_address(RVA_CURRENT_DATE), today, sizeof today)) {
+	if (!sim) {
+		job_writeResult("error: out of memory; use fewer seeds or months");
+	} else if (!memory_readPointer(game_address(RVA_TRAINING_MANAGER), 0, &manager) || !manager ||
+						 !memory_read(manager + TRAINING_MANAGER_WEEK, &sim->week, sizeof sim->week) ||
+						 !memory_read(player, sim->original, sizeof sim->original) ||
+						 !memory_readU32(person, PERSON_ROW_ID, &sim->id) ||
+						 !memory_read(game_address(RVA_CURRENT_DATE), today, sizeof today)) {
 		job_writeResult("error: cannot read the training manager, the date or the player");
 	} else if (!(sim->csv = _wfopen(job->output, L"wb")) || !writeHeader(sim->csv, sim->perSeed)) {
 		job_writeResult("error: cannot write the output file");
 	} else {
 		sim->firstDays = calendar_daysToDevelopment(today, sim->id);
 		sim->player = player;
-		sim->seeds = job->seeds;
-		sim->seedCount = job->seedCount;
-		sim->months = job->months;
 		sim->values = values;
 		log_message(
 			"develop: %s (%u), %zu seeds x %u months, next development in %u days, %zu values set",
@@ -292,8 +313,7 @@ void jobs_develop(const Job *job) {
 	if (sim && sim->csv) {
 		(void)fclose(sim->csv);
 	}
-	free(sim ? sim->sums : NULL);
-	free(sim);
+	freeSimulation(sim);
 	free(values);
 }
 
@@ -324,16 +344,12 @@ bool develop_runHere(
 	size_t seedCount,
 	const wchar_t *output
 ) {
-	Simulation *sim = calloc(1, sizeof *sim);
+	Simulation *sim = newSimulation(seeds, seedCount, 1, true); // to compare seeds with the game's
 	if (!sim) {
 		return false;
 	}
 	// firstDays stays 0: the development is due now.
 	sim->player = player;
-	sim->seeds = seeds;
-	sim->seedCount = seedCount;
-	sim->months = 1;
-	sim->perSeed = true; // for comparing single seeds with the game's
 	uint8_t *manager = NULL;
 	bool ok = memory_readPointer(game_address(RVA_TRAINING_MANAGER), 0, &manager) && manager &&
 						memory_read(manager + TRAINING_MANAGER_WEEK, &sim->week, sizeof sim->week) &&
@@ -346,7 +362,7 @@ bool develop_runHere(
 	if (sim->csv) {
 		ok = fclose(sim->csv) == 0 && ok;
 	}
-	free(sim);
+	freeSimulation(sim);
 	return ok;
 }
 
@@ -382,8 +398,8 @@ static void simulateAll(void *context) {
 	if (sim->values) {
 		developmentFile_restore(sim->player, &sim->before);
 	}
-	if (sim->written && !sim->perSeed) {
-		sim->written = writeAverages(sim);
+	if (sim->written) {
+		sim->written = writeRows(sim);
 	}
 }
 
@@ -446,9 +462,7 @@ static bool simulateSeed(Simulation *sim, uint32_t seed, unsigned months) {
 	schedule_restart();     // a file's schedule starts from its first week for every seed
 	rng_seedThread(seed);   // the routine draws from this thread's PCG
 	uint64_t random = seed; // the planned matches' draws (sharpness_drawFactor)
-	if (!recordRow(sim, seed, 0)) {
-		return false;
-	}
+	recordRow(sim, 0);
 	for (unsigned month = 0; month < months; ++month) {
 		// From one development day to the next, with the weekly training the game runs between.
 		uint8_t *date = game_address(RVA_CURRENT_DATE);
@@ -482,9 +496,7 @@ static bool simulateSeed(Simulation *sim, uint32_t seed, unsigned months) {
 			sim->failure = "the development routine changed the injury list; reload the save";
 			return false;
 		}
-		if (!recordRow(sim, seed, month + 1)) {
-			return false;
-		}
+		recordRow(sim, month + 1);
 	}
 	return true;
 }
@@ -630,6 +642,10 @@ static bool writeHeader(FILE *csv, bool perSeed) {
 	for (size_t i = 0; i < PERSONALITY_TRAITS; ++i) {
 		fprintf(csv, ",%s", developmentFields[DEVELOPMENT_ADAPTABILITY + i].name);
 	}
+	for (size_t i = 0; i < ROLE_RATING_COUNT; ++i) {
+		const char *role = roleRatings_name(i);
+		fprintf(csv, ",rating_%s_average,rating_%s_difference", role, role);
+	}
 	return fputc('\n', csv) != EOF;
 }
 
@@ -653,33 +669,80 @@ static void rowValues(const uint8_t *player, int out[ROW_VALUES]) {
 	}
 }
 
-// Writes the player's values for this seed and month, or adds them to the month's sums.
-static bool recordRow(Simulation *sim, uint32_t seed, unsigned month) {
+// Adds the player's values and role ratings to the month's sums, and keeps the row if each seed is
+// written.
+static void recordRow(Simulation *sim, unsigned month) {
 	int values[ROW_VALUES];
+	float roles[ROLE_RATING_COUNT];
 	rowValues(sim->player, values);
-	if (!sim->perSeed) {
-		for (size_t i = 0; i < ROW_VALUES; ++i) {
-			sim->sums[(size_t)month * ROW_VALUES + i] += values[i];
-		}
-		return true;
-	}
-	fprintf(sim->csv, "%u,%u", seed, month);
+	roleRatings_score(
+		sim->player + PLAYER_RATINGS, sim->player + PLAYER_PERSON + PERSON_PERSONALITY, roles
+	);
+	double *sums = &sim->sums[(size_t)month * SUM_VALUES];
 	for (size_t i = 0; i < ROW_VALUES; ++i) {
-		fprintf(sim->csv, ",%d", values[i]);
+		sums[i] += values[i];
 	}
-	return fputc('\n', sim->csv) != EOF;
+	for (size_t i = 0; i < ROLE_RATING_COUNT; ++i) {
+		sums[ROW_VALUES + i] += roles[i];
+	}
+	if (sim->rows) {
+		int16_t *row = &sim->rows[sim->rowCount++ * ROW_VALUES];
+		for (size_t i = 0; i < ROW_VALUES; ++i) {
+			row[i] = (int16_t)values[i];
+		}
+	}
 }
 
-// One row per month: every value averaged over the seeds.
-static bool writeAverages(Simulation *sim) {
-	for (unsigned month = 0; month <= sim->months; ++month) {
-		fprintf(sim->csv, "%u,%zu", month, sim->seedCount);
-		for (size_t i = 0; i < ROW_VALUES; ++i) {
-			double sum = sim->sums[(size_t)month * ROW_VALUES + i];
-			fprintf(sim->csv, ",%.3f", sum / (double)sim->seedCount);
+// Each role's rating at `month`, averaged over the seeds, and its difference from month 0's. The
+// rating is blank while the player's familiarity (averaged too) is below 15 in the role's
+// positions, and the difference if it was in either month.
+static void writeRoles(const Simulation *sim, unsigned month) {
+	const double *sums[2] = {sim->sums, &sim->sums[(size_t)month * SUM_VALUES]};
+	double count = (double)sim->seedCount;
+	double positions[2][DEVELOPMENT_POSITION_COUNT];
+	for (size_t i = 0; i < DEVELOPMENT_POSITION_COUNT; ++i) {
+		positions[0][i] = sums[0][ROW_FIRST_RATING + i] / count;
+		positions[1][i] = sums[1][ROW_FIRST_RATING + i] / count;
+	}
+	for (size_t role = 0; role < ROLE_RATING_COUNT; ++role) {
+		double rating[2];
+		bool playable[2];
+		for (size_t i = 0; i < 2; ++i) {
+			rating[i] = sums[i][ROW_VALUES + role] / count;
+			playable[i] = roleRatings_playable(role, positions[i]);
 		}
-		if (fputc('\n', sim->csv) == EOF) {
-			return false;
+		fputc(',', sim->csv);
+		if (playable[1]) {
+			fprintf(sim->csv, "%.4f", rating[1]);
+		}
+		fputc(',', sim->csv);
+		if (playable[0] && playable[1]) {
+			fprintf(sim->csv, "%.4f", rating[1] - rating[0]);
+		}
+	}
+}
+
+// One row per seed and month, or one per month with every value averaged over the seeds.
+static bool writeRows(const Simulation *sim) {
+	const int16_t *row = sim->rows;
+	for (size_t seed = 0; seed < (sim->perSeed ? sim->seedCount : 1); ++seed) {
+		for (unsigned month = 0; month <= sim->months; ++month) {
+			if (sim->perSeed) {
+				fprintf(sim->csv, "%u,%u", sim->seeds[seed], month);
+				for (size_t i = 0; i < ROW_VALUES; ++i) {
+					fprintf(sim->csv, ",%d", *row++);
+				}
+			} else {
+				fprintf(sim->csv, "%u,%zu", month, sim->seedCount);
+				for (size_t i = 0; i < ROW_VALUES; ++i) {
+					double sum = sim->sums[(size_t)month * SUM_VALUES + i];
+					fprintf(sim->csv, ",%.3f", sum / (double)sim->seedCount);
+				}
+			}
+			writeRoles(sim, month);
+			if (fputc('\n', sim->csv) == EOF) {
+				return false;
+			}
 		}
 	}
 	return true;

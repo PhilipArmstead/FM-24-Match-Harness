@@ -46,7 +46,7 @@ Leave the fields under `// here be dragons` alone. Session names are the game's 
 
 - **Months:** month 1 ends on the player's next development day, with only the weekly training before it, so it may train nothing. Compare from month 2 on.
 - **Seeds:** use the **same seed range for every variant**. Then each seed is a paired comparison and the differences are less noisy. 100 seeds is a good default.
-- **Output:** CA, PA, height, weight, sharpness, the 11 training progress values and the 69 ratings on the internal 1–100 scale. Divide by 5 for the 1–20 scale the game shows.
+- **Output:** CA, PA, height, weight, sharpness, the 11 training progress values and the 69 ratings on the internal 1–100 scale. Divide by 5 for the 1–20 scale the game shows. Then the 8 personality values and, for each role, its rating that month averaged over the seeds and the change since month 0 (blank below 15 familiarity; see the [CLI reference](CLI.md)).
 - A 60-month × 100-seed run takes from about a second to half a minute.
 
 For a quick look at one week's training without developing (loads, targets, which categories are capped), use `fm24ctl preview-training variant.json week.csv`.
