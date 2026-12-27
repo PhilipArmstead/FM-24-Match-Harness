@@ -57,9 +57,9 @@ unsigned trainingPreview_targetFlags(int load, int ceiling, int floor, int targe
 // PREVIEW_PROGRESS_* flags for a progress value. `floor` is the target function's floor.
 unsigned trainingPreview_progressFlags(int progress, int floor);
 
-// What the viewer's table shows for `row`'s load (0), target (1) or progress (2): the value, "*"
-// after it when it is capped or clamped, and for progress "before -> after". A category the game
-// did not rate has "-" for its target and progress.
+// What the viewer's table shows for `row`'s raw load (0), target (1) or progress (2): the value,
+// "*" after it when it is capped or clamped, and for progress "before -> after". A category the
+// game did not rate has "-" for its target and progress.
 void trainingPreview_formatCell(const PreviewRow *row, unsigned value, char *out, size_t size);
 
 // "unit,category,seed,raw_load,load,target,before,after,flags" and its header line.

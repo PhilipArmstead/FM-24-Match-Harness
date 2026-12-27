@@ -73,6 +73,7 @@ TEST(preview_rows_round_trip) {
 
 TEST(preview_cells_mark_capped_values) {
 	PreviewRow row = {.seed = 2,
+		.rawLoad = 26.75F,
 		.load = 25,
 		.target = 50,
 		.before = -12,
@@ -80,7 +81,7 @@ TEST(preview_cells_mark_capped_values) {
 		.flags = PREVIEW_LOAD_CAPPED | PREVIEW_PROGRESS_CAP};
 	char cell[32];
 	trainingPreview_formatCell(&row, 0, cell, sizeof cell);
-	ASSERT_BOOL_EQ(strcmp(cell, "25*") == 0, true);
+	ASSERT_BOOL_EQ(strcmp(cell, "26.75*") == 0, true);
 	trainingPreview_formatCell(&row, 1, cell, sizeof cell);
 	ASSERT_BOOL_EQ(strcmp(cell, "50") == 0, true); // not flagged: only the load and progress are
 	trainingPreview_formatCell(&row, 2, cell, sizeof cell);
@@ -91,7 +92,8 @@ TEST(preview_cells_mark_capped_values) {
 	trainingPreview_formatCell(&row, 2, cell, sizeof cell);
 	ASSERT_BOOL_EQ(strcmp(cell, "-") == 0, true);
 	trainingPreview_formatCell(&row, 0, cell, sizeof cell);
-	ASSERT_BOOL_EQ(strcmp(cell, "25*") == 0, true); // the load is known whether or not it was rated
+	// The load is known whether or not it was rated.
+	ASSERT_BOOL_EQ(strcmp(cell, "26.75*") == 0, true);
 }
 
 void registerTrainingPreviewTests(void) {

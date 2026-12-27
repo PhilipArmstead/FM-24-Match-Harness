@@ -48,7 +48,7 @@ void trainingPreview_formatCell(const PreviewRow *row, unsigned value, char *out
 	bool rated = row->seed != PREVIEW_NOT_EVALUATED;
 	if (value == 0) {
 		bool marked = row->flags & (PREVIEW_LOAD_CAPPED | PREVIEW_LOAD_FLOORED);
-		(void)snprintf(out, size, "%d%s", row->load, marked ? "*" : "");
+		(void)snprintf(out, size, "%.2f%s", (double)row->rawLoad, marked ? "*" : "");
 	} else if (!rated) {
 		(void)snprintf(out, size, "-");
 	} else if (value == 1) {

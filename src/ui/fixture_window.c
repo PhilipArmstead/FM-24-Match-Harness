@@ -5098,8 +5098,9 @@ static bool createTrainingField(
 // and, for each unit, columns for the load, target and progress.
 static bool createPreviewControls(WindowState *state) {
 	static const wchar_t legend[] =
-		L"* capped or clamped. Load: outside 0-25. Target: as high or low as its inputs allow (25 or "
-		L"the load + 6; 0 or the load - 10). Progress: at its cap (50) or its floor.\r\n"
+		L"* capped or clamped. Load: the game rounds it, then clamps it to 0-25. Target: as "
+		L"high or low as its inputs allow (25 or the load + 6; 0 or the load - 10). Progress: at its "
+		L"cap (50) or its floor.\r\n"
 		L"- the game skipped the category this week (GK Shot Stopping, GK Handling and Defending are "
 		L"skipped at random); the preview tries other seeds, so this means none rated it.";
 	HWND *controls = state->preview;
