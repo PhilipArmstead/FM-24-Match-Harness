@@ -756,6 +756,7 @@ static bool controlVisible(HWND control) {
 	return (GetWindowLongW(control, GWL_STYLE) & WS_VISIBLE) != 0;
 }
 
+// SWP_NOSENDCHANGING: otherwise Windows caps the window at the screen, too small at 144 dpi for some.
 static void minimumSize(HWND window) {
 	MINMAXINFO limits = {0};
 	ASSERT_BOOL_EQ(windowProcedure(window, WM_GETMINMAXINFO, 0, (LPARAM)&limits) == 0, true);
@@ -767,7 +768,7 @@ static void minimumSize(HWND window) {
 			0,
 			limits.ptMinTrackSize.x,
 			limits.ptMinTrackSize.y,
-			SWP_NOMOVE | SWP_NOZORDER
+			SWP_NOMOVE | SWP_NOZORDER | SWP_NOSENDCHANGING
 		),
 		true
 	);
@@ -3074,7 +3075,12 @@ static void checkSimulationForm(FixtureData *data, const wchar_t *path) {
 	layout(window, &state);
 	checkPageLayout(window, &state);
 	state.dpi = 144;
-	ASSERT_BOOL_EQ(SetWindowPos(window, NULL, 0, 0, 1350, 900, SWP_NOMOVE | SWP_NOZORDER), true);
+	ASSERT_BOOL_EQ(
+		SetWindowPos(
+			window, NULL, 0, 0, 1350, 900, SWP_NOMOVE | SWP_NOZORDER | SWP_NOSENDCHANGING
+		),
+		true
+	);
 	ASSERT_BOOL_EQ(setFonts(&state), true);
 	layout(window, &state);
 	checkPageLayout(window, &state);
