@@ -347,8 +347,11 @@ It uses the player's current training and club. While each month runs, the
 game's date moves on to that month's development day (and back afterwards),
 so the player ages and trains on the weeks being predicted, with the club's
 rest days and season dates for those weeks. Month 1 ends on the player's next
-development day (day `id % 28 + 1` of a month), with the whole weeks of
-training before it; later months have 4 or 5 weeks (52 a year). Injuries
+development day (day `id % 28 + 1` of a month) and each later month on that
+day of the next calendar month. Each trains the weeks the game would have
+between them: its weekly training runs on days 1, 8, 15 … 365 of the year.
+The game's own mentoring roll (two calendar months a year) runs too, with the
+player's current mentoring group. Injuries
 that have healed by a simulated month's date are left out of that month, as
 the game would have cleared them; current ones still stop the player's
 attributes rising. A development file can plan more (`injury.windowN`).
@@ -398,6 +401,7 @@ instead, with whole values: `seed`, `month`, then the same player values.
 | `sharpness`                                      | match sharpness at that month's development, 0–10000                                      |
 | `progress_strength` … `progress_set_pieces` (11) | training progress, `-100` to `50`                                                         |
 | the 69 ratings by name                           | the game's 1–100 scale (divide by 5 for the 1–20 scale shown in the game); positions 1–20 |
+| `personality.adaptability` … `personality.controversy` (8) | 1–20; Determination is among the ratings, on 1–100     |
 
 Players who are also staff, and players the game does not develop, are
 refused.

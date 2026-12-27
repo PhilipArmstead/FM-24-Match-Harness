@@ -3,9 +3,10 @@
 
 // Job "develop": a player's training and development simulated month by month with the game's own
 // routine (RVA_PLAYER_DEVELOP), each month's result being the next month's input. The output CSV
-// has one row per seed and month, month 0 being the starting values. Months alternate 4 and 5
-// training weeks (52 a year), and the game's date moves on to each month's development day while
-// the routine runs (then back), so the player ages and trains the weeks being predicted.
+// has one row per seed and month, month 0 being the starting values. The game's date moves on to
+// each month's real development day while the routine runs (then back), so the player ages and
+// trains the weeks being predicted, and what the routine ties to calendar months (mentoring) falls
+// in the right ones.
 //
 // This changes the game: the routine runs on the game's own player (a copy is not enough, it
 // reaches the player through the game's lists; knowledge-base/FM24 Training — Attribute
@@ -14,8 +15,10 @@
 // stays, so users save before and reload afterwards. The simulation runs with the game's other
 // threads paused (freeze.h): the routine uses global state they also use.
 
+#include "calendar.h"
 #include "database.h"
 #include "development_file.h"
+#include "development_format.h"
 #include "freeze.h"
 #include "game.h"
 #include "job.h"
@@ -33,15 +36,13 @@
 
 
 enum {
-	WEEKS_PER_YEAR = 52,
-	MONTHS_PER_YEAR = 12,
-	DAYS_PER_WEEK = 7,
 	DAY_MASK = 0x1FF,
+	PERSONALITY_TRAITS = DEVELOPMENT_CONTROVERSY - DEVELOPMENT_ADAPTABILITY + 1,
 	// Values per CSV row after its first two columns: CA, PA, weight, height, sharpness, progress,
-	// ratings.
-	ROW_VALUES = 5 + TRAINING_CATEGORY_COUNT + PLAYER_RATING_COUNT,
+	// ratings, personality.
+	ROW_VALUES = 5 + TRAINING_CATEGORY_COUNT + PLAYER_RATING_COUNT + PERSONALITY_TRAITS,
 	// u8 in the subobject at [[player+8]+8]: the scheduler skips development while 0x20 is set.
-	DEVELOPMENT_FLAGS = 0x142,
+	DEVELOPMENT_FLAGS_BYTE = 0x142,
 	NO_DEVELOPMENT = 0x20,
 	INJURY_LIMIT = 32,          // the game's injuries develop handles per player
 	PLANNED_INJURY_SIZE = 0x40, // covers every injury field the routines read (to +0x33)
@@ -55,6 +56,7 @@ typedef struct Simulation {
 	uint8_t *player;                      // the game's player, developed in place
 	uint8_t original[PLAYER_RECORD_SIZE]; // the player when the job started
 	int32_t week;                         // the training manager's week
+	uint32_t id;                          // PERSON_ROW_ID: sets the development day
 	unsigned firstDays;                   // days until the player's next development day
 	uint8_t startDate[4];                 // the game's date (RVA_CURRENT_DATE), put back after
 	const uint32_t *seeds;
@@ -91,7 +93,6 @@ static void simulateAll(void *context);
 static void readSchedule(void *context);
 
 static const char *checkPlayer(const uint8_t *person, const uint8_t *player);
-static bool daysToDevelopment(const uint8_t *person, unsigned *days);
 static bool simulateSeed(Simulation *sim, uint32_t seed, unsigned months);
 static void restoreValues(Simulation *sim);
 static void planInjuries(Simulation *sim);
@@ -240,14 +241,17 @@ void jobs_develop(const Job *job) {
 	}
 	Simulation *sim = newSimulation(job);
 	uint8_t *manager = NULL;
+	uint8_t today[4];
 	if (!sim || !memory_readPointer(game_address(RVA_TRAINING_MANAGER), 0, &manager) || !manager ||
 			!memory_read(manager + TRAINING_MANAGER_WEEK, &sim->week, sizeof sim->week) ||
 			!memory_read(player, sim->original, sizeof sim->original) ||
-			!daysToDevelopment(person, &sim->firstDays)) {
+			!memory_readU32(person, PERSON_ROW_ID, &sim->id) ||
+			!memory_read(game_address(RVA_CURRENT_DATE), today, sizeof today)) {
 		job_writeResult("error: cannot read the training manager, the date or the player");
 	} else if (!(sim->csv = _wfopen(job->output, L"wb")) || !writeHeader(sim->csv, sim->perSeed)) {
 		job_writeResult("error: cannot write the output file");
 	} else {
+		sim->firstDays = calendar_daysToDevelopment(today, sim->id);
 		sim->player = player;
 		sim->seeds = job->seeds;
 		sim->seedCount = job->seedCount;
@@ -308,40 +312,10 @@ static const char *checkPlayer(const uint8_t *person, const uint8_t *player) {
 	int32_t flagsBase = 0;
 	uint8_t flags = 0;
 	if (!memory_readPointer(player, 8, &offsets) || !memory_read(offsets + 8, &flagsBase, 4) ||
-			!memory_read(player + flagsBase + DEVELOPMENT_FLAGS, &flags, 1)) {
+			!memory_read(player + flagsBase + DEVELOPMENT_FLAGS_BYTE, &flags, 1)) {
 		return "cannot read the player's development flags";
 	}
 	return flags & NO_DEVELOPMENT ? "the game does not develop this player" : NULL;
-}
-
-static bool isLeap(int year) {
-	return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-}
-
-// Days from the game's date to the player's next development day: day (id % 28) + 1 of a month,
-// id being the u32 at person+8 (sub_144F6FC80). On that day itself, the game has already run it.
-static bool daysToDevelopment(const uint8_t *person, unsigned *days) {
-	static const int monthLengths[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-	uint32_t id = 0;
-	uint16_t field = 0;
-	uint16_t year = 0;
-	const uint8_t *date = game_address(RVA_CURRENT_DATE);
-	if (!memory_readU32(person, PERSON_ROW_ID, &id) || !memory_readU16(date, 0, &field) ||
-			!memory_readU16(date, 2, &year)) {
-		return false;
-	}
-	int day =
-		(field & DAY_MASK) - 1; // the field counts from 1 (191 = 10 July 2023, as the game shows)
-	int month = 0;
-	int length = monthLengths[0];
-	while (month < 11 && day >= length) {
-		day -= length;
-		++month;
-		length = monthLengths[month] + (month == 1 && isLeap(year));
-	}
-	int target = (int)(id % 28); // day of the month, from 0
-	*days = (unsigned)(day < target ? target - day : length - day + target);
-	return true;
 }
 
 bool develop_runHere(
@@ -435,7 +409,7 @@ static void playMonth(Simulation *sim, unsigned month, unsigned days, uint64_t *
 	memcpy(start, date, sizeof start);
 	for (unsigned k = 0; k < count; ++k) {
 		memcpy(date, start, sizeof start);
-		develop_addDays(date, (int)((2 * k + 1) * days / (2 * count)));
+		calendar_addDays(date, (int)((2 * k + 1) * days / (2 * count)));
 		updateFitness(sim->player);
 		uint16_t sharpness = sharpness_afterMatch(
 			memory_loadU16(sim->player + PLAYER_SHARPNESS),
@@ -476,15 +450,10 @@ static bool simulateSeed(Simulation *sim, uint32_t seed, unsigned months) {
 		return false;
 	}
 	for (unsigned month = 0; month < months; ++month) {
-		// Month 1 ends on the player's next development day, as in the game: only the weekly
-		// training due before it counts.
-		// shortcut: whole weeks until that day, not the game's own weekly tick dates (the mod-7
-		// test in sub_1438CFCC0 @0x1438D009B); trace those if month 1 needs to be exact.
-		unsigned inYear = (month - 1) % MONTHS_PER_YEAR;
-		int32_t weeks = month == 0 ? (int32_t)(sim->firstDays / DAYS_PER_WEEK)
-															 : (int32_t)(WEEKS_PER_YEAR * (inYear + 1) / MONTHS_PER_YEAR -
-																					 WEEKS_PER_YEAR * inYear / MONTHS_PER_YEAR);
-		unsigned days = month == 0 ? sim->firstDays : (unsigned)weeks * DAYS_PER_WEEK;
+		// From one development day to the next, with the weekly training the game runs between.
+		uint8_t *date = game_address(RVA_CURRENT_DATE);
+		unsigned days = month == 0 ? sim->firstDays : calendar_daysToDevelopment(date, sim->id);
+		int32_t weeks = (int32_t)calendar_trainingWeeks(date, days);
 		// The routine trains the weeks since PLAYER_TRAINING_WEEK (a signed comparison), then
 		// sets it to the manager's week again.
 		int32_t lastTrained = sim->week - weeks;
@@ -497,7 +466,7 @@ static bool simulateSeed(Simulation *sim, uint32_t seed, unsigned months) {
 		if (played) {
 			playMonth(sim, month, days, &random);
 		}
-		develop_addDays(game_address(RVA_CURRENT_DATE), (int)days);
+		calendar_addDays(date, (int)days);
 		if (played) {
 			updateFitness(sim->player); // the days since the last match
 		}
@@ -559,26 +528,6 @@ static void restoreValues(Simulation *sim) {
 	developmentFile_restore(sim->player, &sim->start);
 }
 
-// Moves a date (u16 day of year from 1 | other bits, u16 year) by `days`, keeping the bits above
-// the day.
-void develop_addDays(uint8_t *date, int days) {
-	uint16_t field = memory_loadU16(date);
-	int year = memory_loadU16(date + 2);
-	int day = (field & DAY_MASK) + days;
-	while (day < 1) {
-		--year;
-		day += isLeap(year) ? 366 : 365;
-	}
-	while (day > (isLeap(year) ? 366 : 365)) {
-		day -= isLeap(year) ? 366 : 365;
-		++year;
-	}
-	field = (uint16_t)((field & ~DAY_MASK) | day);
-	uint16_t year16 = (uint16_t)year;
-	memcpy(date, &field, sizeof field);
-	memcpy(date + 2, &year16, sizeof year16);
-}
-
 // Days since 1 January of year 1 for a date as addDays stores it.
 static int dayNumber(const uint8_t *date) {
 	int year = memory_loadU16(date + 2) - 1;
@@ -606,7 +555,7 @@ static void planInjuries(Simulation *sim) {
 	for (size_t i = 0; i < windows; ++i) {
 		uint8_t *injury = sim->planned[i];
 		memcpy(injury + INJURY_START, sim->startDate, 4);
-		develop_addDays(injury + INJURY_START, sim->values->injuryStart[i]);
+		calendar_addDays(injury + INJURY_START, sim->values->injuryStart[i]);
 		memset(injury + INJURY_START + 4, 0xFF, 4); // as in the game's injuries
 		memcpy(injury + INJURY_DAYS, &sim->values->injuryDays[i], 2);
 		injury[INJURY_TYPE] = 1;
@@ -678,6 +627,9 @@ static bool writeHeader(FILE *csv, bool perSeed) {
 	for (size_t i = 0; i < PLAYER_RATING_COUNT; ++i) {
 		fprintf(csv, ",%s", labels_ratingName(i));
 	}
+	for (size_t i = 0; i < PERSONALITY_TRAITS; ++i) {
+		fprintf(csv, ",%s", developmentFields[DEVELOPMENT_ADAPTABILITY + i].name);
+	}
 	return fputc('\n', csv) != EOF;
 }
 
@@ -695,6 +647,9 @@ static void rowValues(const uint8_t *player, int out[ROW_VALUES]) {
 	}
 	for (size_t i = 0; i < PLAYER_RATING_COUNT; ++i) {
 		out[n++] = player[PLAYER_RATINGS + i];
+	}
+	for (size_t i = 0; i < PERSONALITY_TRAITS; ++i) {
+		out[n++] = player[PLAYER_PERSON + PERSON_PERSONALITY + i];
 	}
 }
 

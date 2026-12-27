@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: © 2026 Phil Armstead <philarmstead@mailbox.org>
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "../src/dll/calendar.h"
 #include "../src/dll/development_file.h"
 #include "../src/dll/sharpness.h"
 #include "test.h"
 #include "tests.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 
 TEST(parses_match_points_by_month) {
@@ -168,7 +170,38 @@ TEST(draws_the_factor_as_seen) {
 	ASSERT_INT_EQ((int)sharpness_drawFactor(&again), (int)sharpness_drawFactor(&first));
 }
 
+// The months of a run each get one development, on the same day of the month, and a year gets the
+// game's 53 training weeks (days 1, 8 ... 365).
+TEST(develops_once_a_calendar_month) {
+	static const int lengths[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+	for (uint32_t id = 0; id < 28; ++id) {
+		uint16_t start[2] = {0x200 | 1, 2027}; // 1 January, with a time bit set
+		uint8_t date[4];
+		memcpy(date, start, sizeof date);
+		calendar_addDays(date, (int)id);
+		unsigned weeks = 0;
+		for (int month = 0; month < 12; ++month) {
+			unsigned days = calendar_daysToDevelopment(date, id);
+			ASSERT_INT_EQ((int)days, lengths[month]);
+			weeks += calendar_trainingWeeks(date, days);
+			calendar_addDays(date, (int)days);
+		}
+		uint16_t end[2];
+		memcpy(end, date, sizeof end);
+		ASSERT_INT_EQ(end[0], 0x200 | (int)(id + 1));
+		ASSERT_INT_EQ(end[1], 2028);
+		ASSERT_INT_EQ((int)weeks, 53);
+	}
+	uint8_t leap[4];
+	memcpy(leap, (uint16_t[2]){31 + 4, 2028}, sizeof leap); // 4 February
+	ASSERT_INT_EQ((int)calendar_daysToDevelopment(leap, 3), 29);
+	ASSERT_INT_EQ((int)calendar_daysToDevelopment(leap, 4), 1);
+	ASSERT_INT_EQ((int)calendar_trainingWeeks(leap, 0), 0);
+	ASSERT_INT_EQ((int)calendar_trainingWeeks(leap, 1), 1); // 5 February is day 36
+}
+
 void registerDevelopmentFileTests(void) {
+	test_run("DLL develops once a calendar month", test_develops_once_a_calendar_month);
 	test_run("DLL reads planned matches month by month", test_parses_matches_by_month);
 	test_run("DLL moves sharpness as the match engine does", test_moves_sharpness_as_the_engine_does);
 	test_run("DLL draws the sharpness factor as the game sets it", test_draws_the_factor_as_seen);

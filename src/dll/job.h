@@ -99,8 +99,6 @@ bool develop_findPlayer(
 	char *name,
 	size_t size
 );
-// Moves a game date (u16 day of year from 1 | other bits, u16 year) by `days`.
-void develop_addDays(uint8_t *date, int days);
 // Puts back the fields a simulation changes (not the development file's) from `original`, a copy
 // of the player record.
 void develop_restoreFields(uint8_t *player, const uint8_t *original);

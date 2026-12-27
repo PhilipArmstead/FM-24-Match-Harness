@@ -13,6 +13,7 @@
 // one in three for goalkeepers), so a unit's week is run with seeds 1, 2, ... until each has been
 // rated.
 
+#include "calendar.h"
 #include "development_file.h"
 #include "freeze.h"
 #include "game.h"
@@ -175,7 +176,7 @@ static void runWeek(Preview *preview, unsigned unit, uint32_t seed) {
 	memcpy(date, preview->startDate, sizeof preview->startDate);
 	// The routine dates the weeks it trains back from the game's date: move it on a week so the
 	// week trained is the one starting today.
-	develop_addDays(date, DAYS_PER_WEEK);
+	calendar_addDays(date, DAYS_PER_WEEK);
 	int32_t last = preview->week - 1;
 	// shortcut: 0 means "never trained" to the game, as in develop's weeks.
 	memcpy(preview->player + PLAYER_TRAINING_WEEK, &(int32_t){last ? last : -1}, 4);

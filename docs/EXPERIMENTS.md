@@ -44,7 +44,7 @@ Leave the fields under `// here be dragons` alone. Session names are the game's 
 .\fm24ctl.exe develop variant.json 60 1-100 variant-seeds.csv --per-seed-breakdown   # one row per seed and month
 ```
 
-- **Months:** month 1 ends on the player's next development day, with only the whole weeks before it, so it often trains nothing. Compare from month 2 on.
+- **Months:** month 1 ends on the player's next development day, with only the weekly training before it, so it may train nothing. Compare from month 2 on.
 - **Seeds:** use the **same seed range for every variant**. Then each seed is a paired comparison and the differences are less noisy. 100 seeds is a good default.
 - **Output:** CA, PA, height, weight, sharpness, the 11 training progress values and the 69 ratings on the internal 1–100 scale. Divide by 5 for the 1–20 scale the game shows.
 - A 60-month × 100-seed run takes from about a second to half a minute.

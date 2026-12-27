@@ -44,6 +44,7 @@ target_include_directories(common PUBLIC src/common)
 target_compile_options(common PRIVATE ${warnings})
 
 add_library(harness SHARED
+	src/dll/calendar.c
 	src/dll/config_writer.c
 	src/dll/database.c
 	src/dll/development_file.c
@@ -154,6 +155,7 @@ if(FM24_BUILD_TESTS)
 		src/runner/paths.c
 		src/runner/player_inject.c
 		src/runner/probe_patterns.c
+		src/dll/calendar.c
 		src/dll/development_file.c
 		src/dll/memory.c
 		src/dll/sharpness.c

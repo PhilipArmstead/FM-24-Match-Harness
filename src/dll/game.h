@@ -169,8 +169,8 @@ enum DatabaseLayout {
 	PERSON_CONTRACT = 0xC8,
 	PERSON_DATE_OF_BIRTH = 0x44, // u16 day of year, u16 year
 	PERSON_NATION = 0x70,        // NATION *
-	PERSON_PERSONALITY = 0x78,   // 7 u8 (1-20): adaptability, ambition, loyalty, pressure,
-															 // professionalism, sportsmanship, temperament
+	PERSON_PERSONALITY = 0x78,   // 8 u8 (1-20): adaptability, ambition, loyalty, pressure,
+															 // professionalism, sportsmanship, temperament, controversy
 	PERSON_TRAITS = 0xF0,        // u64, one bit per player trait
 	// PERSON_RELATIONSHIPS -> {vector<RELATIONSHIP_SIZE-byte record>, vector<8 bytes>}; a record has
 	// a u16 type at RELATIONSHIP_TYPE (knowledge-base training note, section 13).
