@@ -1711,6 +1711,8 @@ static void checkTrainingLayout(const WindowState *state) {
 	HWND content = state->trainingContent;
 	RECT page;
 	GetClientRect(state->trainingPage, &page);
+	// The page only scrolls down, so the form must fit its width.
+	ASSERT_BOOL_EQ(controlBounds(state->trainingPage, content).right <= page.right, true);
 	for (unsigned i = 0; i < TRAINING_FIELD_COUNT; ++i) {
 		RECT label = controlBounds(content, state->trainingLabels[i]);
 		RECT input = controlBounds(content, state->trainingInputs[i]);

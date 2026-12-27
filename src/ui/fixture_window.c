@@ -6710,12 +6710,24 @@ static LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam
 			break;
 		case WM_GETMINMAXINFO: {
 			MINMAXINFO *limits = (MINMAXINFO *)lParam;
-			// The Training form's width, inside the Training tab's own tabs and their margins.
-			RECT bounds = {0, 0, scaled(state, 900), scaled(state, 600)};
+			// The Training form's width (its preview table, the margins of its group and page, and the
+			// scroll bar), inside the Training tab's own tabs and their margins.
+			int form = scaled(state, PREVIEW_WIDTH) + 4 * scaled(state, 12) +
+								 GetSystemMetricsForDpi(SM_CXVSCROLL, state->dpi);
+			RECT frame = {0};
+			AdjustWindowRectExForDpi(
+				&frame,
+				(DWORD)GetWindowLongW(window, GWL_STYLE),
+				FALSE,
+				(DWORD)GetWindowLongW(window, GWL_EXSTYLE),
+				state->dpi
+			);
+			RECT bounds = {0, 0, form, scaled(state, 600)};
 			TabCtrl_AdjustRect(state->trainingTabs, TRUE, &bounds);
 			bounds.right += 2 * scaled(state, 12);
 			TabCtrl_AdjustRect(state->mainTabs, TRUE, &bounds);
-			limits->ptMinTrackSize.x = bounds.right - bounds.left + 2 * scaled(state, 12);
+			limits->ptMinTrackSize.x =
+				bounds.right - bounds.left + 2 * scaled(state, 12) + frame.right - frame.left;
 			limits->ptMinTrackSize.y = bounds.bottom - bounds.top + 2 * scaled(state, 12);
 			return 0;
 		}
