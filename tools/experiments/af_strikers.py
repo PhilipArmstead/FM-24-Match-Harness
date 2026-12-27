@@ -98,6 +98,19 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import player_score
 import role_weights as rw
 
+# The Advanced Forward weights adopted until 2026-12-27 (v3; v4 is v3 with player_score's bend). Every report here and under
+# results/ that says "adopted" or "v3" means these, not player_score.ROLES["AF"], which has been refitted since.
+AF_V3 = {
+    "acceleration": 0.02325, "leap": 0.02132, "pace": 0.01721, "strength": 0.00716, "work_rate": 0.00534,
+    "balance": 0.00485, "heading": 0.00438, "first_touch": 0.00405, "anticipation": 0.00382,
+    "concentration": 0.00333, "agility": 0.00323, "consistency": 0.00319, "determination": 0.00268,
+    "dribbling": 0.00260, "stamina": 0.00248, "technique": 0.00208, "crossing": 0.00203, "positioning": 0.00189,
+    "flair": 0.00177, "bravery": 0.00148, "heading*leap": 0.00141, "weak_foot": 0.00138, "tackling": 0.00119,
+    "aggression": 0.00113, "composure": 0.00110, "vision": 0.00087, "dirtiness": 0.00067, "long_shots": 0.00035,
+    "teamwork": 0.00024, "passing": -0.00014, "marking": -0.00087, "off_the_ball": -0.00101, "decisions": -0.00173,
+    "finishing": 0.0057,
+}
+
 RESULTS = rw.ROOT / "results" / "af_strikers"
 OPPONENTS = ("Woking", "Walsall", "Arsenal")
 SLOT = 9
@@ -235,7 +248,7 @@ def check(args):
     for opponent in OPPONENTS:
         rebuilt = {int(r["profile"]): outcome(r) for r in rows_of(rw.RESULTS / opponent / "profiles.csv")}
         kept = {int(r["profile"]): outcome(r) for r in rows_of(table) if r["opponent"] == opponent}
-        predicted = [sum(w * rw.term(rw.profile(i), t) for t, w in player_score.ROLES["AF"].items()) for i in kept]
+        predicted = [sum(w * rw.term(rw.profile(i), t) for t, w in AF_V3.items()) for i in kept]
         gaps = [kept[i] - rebuilt[i] for i in kept]
         fits = [statistics.linear_regression(predicted, [source[i] for i in kept]).slope for source in (rebuilt, kept)]
         print(f"{opponent}: kept - rebuilt {statistics.mean(gaps):+.3f} ± {1.96 * statistics.stdev(gaps) / math.sqrt(len(gaps)):.3f}; "
@@ -356,7 +369,7 @@ def penalties(args):
 
 def fresh(args):
     fixture = load(rw.RESULTS / OPPONENTS[0] / "fixture.json")
-    weights = player_score.ROLES["AF"]
+    weights = AF_V3
     ours = [rw.ratings_of(fixture, i)["penalty_taking"] for i in range(11) if i != SLOT]
     path = RESULTS / "fresh-predictions.csv"
     if not path.is_file():
@@ -515,7 +528,7 @@ def fair(args):
     path = RESULTS / "predictions.csv"
     if not path.is_file():
         (RESULTS / "players").mkdir(parents=True, exist_ok=True)
-        weights = player_score.ROLES["AF"]
+        weights = AF_V3
         base = player_score.score(rw.ratings_of(fixture, SLOT), weights)[0]
         ours = max(rw.ratings_of(fixture, i)["penalty_taking"] for i in range(11) if i != SLOT)
         for uid in FAIR:
@@ -540,8 +553,8 @@ def fair(args):
     predicted = {int(r["uid"]): r for r in rows_of(path)}
     base, base_se = cell(before, "morale", BASELINE, "run", outcome, OPPONENTS)
     lines = {f: statistics.linear_regression([forum_scores(q)[f] - pearce[f] for _, q in old], [g for g, _ in old]) for f in pearce}
-    v3_line = statistics.linear_regression([player_score.score({k: v * 5 for k, v in q.items()}, player_score.ROLES["AF"])[0]
-                                            - player_score.score(rw.ratings_of(fixture, SLOT), player_score.ROLES["AF"])[0] for _, q in old],
+    v3_line = statistics.linear_regression([player_score.score({k: v * 5 for k, v in q.items()}, AF_V3)[0]
+                                            - player_score.score(rw.ratings_of(fixture, SLOT), AF_V3)[0] for _, q in old],
                                            [g for g, _ in old])
     models = {"v3": lambda p: float(p["v3"]),
               "v3 line": lambda p: v3_line.intercept + v3_line.slope * float(p["v3"]),
@@ -587,7 +600,7 @@ def transplant(args):
     base, base_se = cell(pearce, "donor", BASELINE, "real", outcome, OPPONENTS)
     predictions = RESULTS / "transplant-predictions.csv"
     if not predictions.is_file():
-        weights = player_score.ROLES["AF"]
+        weights = AF_V3
         own = player_score.score(rw.ratings_of(load(rw.RESULTS / OPPONENTS[0] / "fixture.json"), SLOT), weights)[0]
         for name, (uid, _, _) in donors.items():
             append(predictions, {"donor": name, "enough": round(cell(real[name], "donor", uid, "real", outcome, OPPONENTS)[0] - base, 4),
@@ -756,7 +769,7 @@ def report(_args):
     table = rows_of(rw.RESULTS / "weights.csv")
     fitted = {o: ({r["attribute"]: float(r[f"weight_{o}"]) for r in table},
                   {r["attribute"]: float(r[f"se_{o}"]) for r in table}) for o in OPPONENTS}
-    fitted["all three"] = player_score.ROLES["AF"], {r["attribute"]: float(r["se"]) for r in table}
+    fitted["all three"] = AF_V3, {r["attribute"]: float(r["se"]) for r in table}
     weights, errors = fitted["all three"]
     fixture = load(rw.RESULTS / OPPONENTS[0] / "fixture.json")
     shown = {}
@@ -913,7 +926,7 @@ def teammates(args):
     rows = rows_of(table)
     if not rows:
         return
-    weights, bend = player_score.ROLES["AF"], player_score.BENDS["AF"]
+    weights, bend = AF_V3, player_score.BENDS["AF"]
     pearce_v4 = player_score.score(rw.ratings_of(load(base), SLOT), weights, bend)[0]
     base_gain, base_se = cell(rows, "morale", BASELINE, "18", outcome, ("Arsenal",))
     print(f"\n{len({r['batch'] for r in rows})} rounds against Arsenal; gain over Pearce per match ±95%: with City team-mates, "

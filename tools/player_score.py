@@ -41,11 +41,10 @@ in order (KB "FM24 Attacking Midfielder (Attack) — Attribute Weights"), in goa
 PEN: penalty taker, for match penalties and shootouts. Not goals/match but a weighted average on the 1-20 scale, from
 results/penalties/ (KB "FM24 Penalties — Experiment Design"); it put all 55 clear pairs of 14 real takers in order.
 
-AF weights come from results/role_weights/ (KB "FM24 Advanced Forward — Attribute Weights"):
-per shown point, pooled over three opponents, fitted on team xG difference plus the
-player's own goals - xG (xG can't see how well he strikes the ball). Finishing uses its
-dedicated measurement instead (Finishing 5 vs 20 over 24,000 matches). The AF score is formula v4:
-the linear weights plus BENDS (pace and height pay more in a good player). Position and
+AF: Advanced Forward (attack) or Pressing Forward (support), formula v5. The weights come from results/role_weights/
+(KB "FM24 Advanced Forward — Attribute Weights" and "FM24 Pressing Forward (Support) — Handover and Plan"): per shown
+point, fitted on team xG difference plus the player's own goals - xG (xG can't see how well he strikes the ball), plus
+BENDS (pace and height pay more in a good player). Position and
 role familiarity, set pieces and hidden attributes not in the table are ignored.
 """
 
@@ -61,22 +60,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 ROLES = {
-    # Advanced Forward (attack), Warrington "424 attacking", slot[9]; 1,800 profiles x 20 seeds
-    # (role_weights.py fit). "a*b" is a product of (shown - 10): Heading pays more with the leap.
-    # "leap" is Jumping Reach counted as at least 10. Natural Fitness (fitted -0.00067 ± 0.0030) is left out.
+    # Advanced Forward (attack), and as well a Pressing Forward (support), who needs the same attributes. The weights of
+    # 1,800 profiles in Warrington's "424 attacking" (af_strikers.AF_V3), refitted on 3,600 pairs of profiles in the new 4-2-4
+    # away and sized on 37 real strikers (results/role_weights/pf-support/adopt.py). "a*b" is a product of (shown - 10):
+    # Heading pays more with the leap. "leap" is Jumping Reach counted as at least 10.
     "AF": {
-        "acceleration": 0.02325, "leap": 0.02132, "pace": 0.01721, "strength": 0.00716,
-        "work_rate": 0.00534, "balance": 0.00485, "heading": 0.00438, "first_touch": 0.00405,
-        "anticipation": 0.00382, "concentration": 0.00333, "agility": 0.00323,
-        "consistency": 0.00319, "determination": 0.00268, "dribbling": 0.00260,
-        "stamina": 0.00248, "technique": 0.00208, "crossing": 0.00203, "positioning": 0.00189,
-        "flair": 0.00177, "bravery": 0.00148, "heading*leap": 0.00141, "weak_foot": 0.00138,
-        "tackling": 0.00119, "aggression": 0.00113, "composure": 0.00110, "vision": 0.00087,
-        "dirtiness": 0.00067, "long_shots": 0.00035, "teamwork": 0.00024, "passing": -0.00014,
-        "marking": -0.00087, "off_the_ball": -0.00101,
-        "decisions": -0.00173,
-        # Finishing 5 vs 20, 24,000 matches: the mean of Haaland (0.0075) and Pearce (0.0039)
-        "finishing": 0.0057,
+        "acceleration": 0.02415, "pace": 0.02120, "leap": 0.01708, "balance": 0.00671, "work_rate": 0.00656,
+        "strength": 0.00580, "dribbling": 0.00552, "finishing": 0.00551, "concentration": 0.00436,
+        "agility": 0.00412, "anticipation": 0.00385, "consistency": 0.00348, "stamina": 0.00321,
+        "weak_foot": 0.00253, "tackling": 0.00221, "first_touch": 0.00206, "composure": 0.00196, "heading": 0.00172,
+        "technique": 0.00146, "teamwork": 0.00140, "crossing": 0.00137, "long_shots": 0.00131, "vision": 0.00122,
+        "determination": 0.00114, "natural_fitness": 0.00112, "heading*leap": 0.00110, "bravery": 0.00050,
+        "passing": 0.00037, "off_the_ball": 0.00015, "positioning": -0.00017, "flair": -0.00024,
+        "decisions": -0.00031, "dirtiness": -0.00040, "marking": -0.00042, "aggression": -0.00049,
     },
     # Defensive Midfielder (support), Warrington "424 attacking", both DM slots (2 and 7) with one set of
     # weights; 2,300 profile pairs x 20 seeds (role_weights.py fit --label dm-support). Heading and Finishing

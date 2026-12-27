@@ -26,7 +26,7 @@ TEST(role_ratings_match_the_rater) {
 		personality[i] = (uint8_t)(1 + i * 7 % 20);
 	}
 	static const float expected[ROLE_RATING_COUNT] = {
-		-0.045646f, 0.017948f, 0.092936f, -0.013656f, -0.020504f, 0.077817f, 0.173506f};
+		-0.045646f, 0.017948f, 0.092936f, -0.013656f, -0.020504f, 0.077817f, 0.095452f};
 	roleRatings_score(ratings, personality, scores);
 	for (size_t role = 0; role < ROLE_RATING_COUNT; ++role) {
 		ASSERT_BOOL_EQ(fabsf(scores[role] - expected[role]) < 1e-5f, true);

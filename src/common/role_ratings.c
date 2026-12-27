@@ -83,7 +83,7 @@ typedef struct RoleWeight {
 } RoleWeight;
 
 // Jumping Reach is scored separately from the tables below, because it costs nothing more below 10.
-#define ADVANCED_FORWARD_JUMPING_REACH 0.02132f
+#define ADVANCED_FORWARD_JUMPING_REACH 0.01708f
 #define DEFENSIVE_MIDFIELDER_JUMPING_REACH 0.00787f
 #define BALL_PLAYING_DEFENDER_JUMPING_REACH 0.01182f
 #define FULL_BACK_JUMPING_REACH 0.01185f
@@ -96,37 +96,38 @@ typedef struct RoleWeight {
 #define ATTACKING_MIDFIELDER_PACE_ACCELERATION 0.000091048f
 
 static const RoleWeight advancedForwardWeights[] = {
-	{0.02325f, ATTR_ACC},
-	{0.01721f, ATTR_PAC},
-	{0.00716f, ATTR_STR},
-	{0.00570f, ATTR_FIN},
-	{0.00534f, ATTR_WOR},
-	{0.00485f, ATTR_BAL},
-	{0.00438f, ATTR_HEA},
-	{0.00405f, ATTR_FIR},
-	{0.00382f, ATTR_ANT},
-	{0.00333f, ATTR_CNT},
-	{0.00323f, ATTR_AGI},
-	{0.00319f, ATTR_CON},
-	{0.00268f, ATTR_DET},
-	{0.00260f, ATTR_DRI},
-	{0.00248f, ATTR_STA},
-	{0.00208f, ATTR_TEC},
-	{0.00203f, ATTR_CRO},
-	{0.00189f, ATTR_POS},
-	{0.00177f, ATTR_FLA},
-	{0.00148f, ATTR_BRA},
-	{0.00119f, ATTR_TCK},
-	{0.00113f, ATTR_AGG},
-	{0.00110f, ATTR_CMP},
-	{0.00087f, ATTR_VIS},
-	{0.00067f, ATTR_DIR},
-	{0.00035f, ATTR_LON},
-	{0.00024f, ATTR_TEA},
-	{-0.00014f, ATTR_PAS},
-	{-0.00087f, ATTR_MAR},
-	{-0.00101f, ATTR_OTB},
-	{-0.00173f, ATTR_DEC},
+	{0.02415f, ATTR_ACC},
+	{0.02120f, ATTR_PAC},
+	{0.00671f, ATTR_BAL},
+	{0.00656f, ATTR_WOR},
+	{0.00580f, ATTR_STR},
+	{0.00552f, ATTR_DRI},
+	{0.00551f, ATTR_FIN},
+	{0.00436f, ATTR_CNT},
+	{0.00412f, ATTR_AGI},
+	{0.00385f, ATTR_ANT},
+	{0.00348f, ATTR_CON},
+	{0.00321f, ATTR_STA},
+	{0.00221f, ATTR_TCK},
+	{0.00206f, ATTR_FIR},
+	{0.00196f, ATTR_CMP},
+	{0.00172f, ATTR_HEA},
+	{0.00146f, ATTR_TEC},
+	{0.00140f, ATTR_TEA},
+	{0.00137f, ATTR_CRO},
+	{0.00131f, ATTR_LON},
+	{0.00122f, ATTR_VIS},
+	{0.00114f, ATTR_DET},
+	{0.00112f, ATTR_NAT},
+	{0.00050f, ATTR_BRA},
+	{0.00037f, ATTR_PAS},
+	{0.00015f, ATTR_OTB},
+	{-0.00017f, ATTR_POS},
+	{-0.00024f, ATTR_FLA},
+	{-0.00031f, ATTR_DEC},
+	{-0.00040f, ATTR_DIR},
+	{-0.00042f, ATTR_MAR},
+	{-0.00049f, ATTR_AGG},
 };
 
 static const RoleWeight defensiveMidfielderWeights[] = {
@@ -366,12 +367,12 @@ static float insideForward(const uint8_t *attributes) {
 static float advancedForward(const uint8_t *attributes) {
 	float jumping = leap(attributes);
 	float score =
-		0.00138f * weakFoot(attributes) + WEIGHTED(attributes, advancedForwardWeights) +
-		jumping * (ADVANCED_FORWARD_JUMPING_REACH + 0.00141f * points(attributes, ATTR_HEA));
+		0.00253f * weakFoot(attributes) + WEIGHTED(attributes, advancedForwardWeights) +
+		jumping * (ADVANCED_FORWARD_JUMPING_REACH + 0.00110f * points(attributes, ATTR_HEA));
 	if (score <= 0.f) {
 		return score;
 	}
-	float speed = 0.02325f * points(attributes, ATTR_ACC) + 0.01721f * points(attributes, ATTR_PAC) +
+	float speed = 0.02415f * points(attributes, ATTR_ACC) + 0.02120f * points(attributes, ATTR_PAC) +
 								ADVANCED_FORWARD_JUMPING_REACH * jumping;
 	return score + 0.191f * speed * score;
 }
