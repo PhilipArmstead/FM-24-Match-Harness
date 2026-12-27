@@ -794,6 +794,7 @@ typedef struct WindowState {
 	HWND trainingLabels[TRAINING_FIELD_COUNT];
 	HWND trainingInputs[TRAINING_FIELD_COUNT];
 	HWND trainingInGame; // "Use in-game schedule?", which hides the schedule's slots
+	HWND trainingRest;   // "Set all to Rest", below the slots and hidden with them
 	TrainingTarget trainingTargets[TRAINING_FIELD_COUNT];
 	HWND trainingFileButtons[FILE_CONTROL_COUNT];
 	HWND trainingTabs;    // Player (the player search and form) and Simulation
@@ -3462,6 +3463,15 @@ static void showSchedule(const WindowState *state, bool inGame) {
 			ShowWindow(state->trainingInputs[i], show);
 		}
 	}
+	ShowWindow(state->trainingRest, show);
+}
+
+static void restAllSlots(const WindowState *state) {
+	for (unsigned i = 0; i < TRAINING_FIELD_COUNT; ++i) {
+		if (state->trainingTargets[i].session) {
+			SendMessageW(state->trainingInputs[i], CB_SELECTSTRING, (WPARAM)-1, (LPARAM)L"Team Rest");
+		}
+	}
 }
 
 static const DevelopmentField *findDevelopmentField(const char *name) {
@@ -4477,6 +4487,7 @@ static void setTrainingFonts(const WindowState *state, HFONT font, HFONT columnH
 		SendMessageW(state->trainingInputs[i], WM_SETFONT, (WPARAM)font, TRUE);
 	}
 	SendMessageW(state->trainingInGame, WM_SETFONT, (WPARAM)font, TRUE);
+	SendMessageW(state->trainingRest, WM_SETFONT, (WPARAM)font, TRUE);
 	for (unsigned i = 0; i < PREVIEW_CONTROL_COUNT; ++i) {
 		SendMessageW(state->preview[i], WM_SETFONT, (WPARAM)font, TRUE);
 	}
@@ -4809,6 +4820,11 @@ static void layoutTraining(const WindowState *state) {
 			if (!hidden) {
 				y = placeSection(state, &table, section, y) + margin;
 			}
+			if (section == SECTION_SCHEDULE && !hidden) {
+				int left = scaled(state, 24);
+				MoveWindow(state->trainingRest, left, y, scaled(state, 150), scaled(state, 28), TRUE);
+				y += scaled(state, 28) + margin;
+			}
 			if (section == SECTION_SCHEDULE) {
 				y = placePreview(state, y) + margin;
 			}
@@ -4880,7 +4896,6 @@ static LRESULT previewDraw(const WindowState *state, const NMLVCUSTOMDRAW *draw)
 
 // Handles the notifications of the training page's edits, drop-downs and buttons.
 static void trainingCommand(WindowState *state, WPARAM wParam, LPARAM lParam) {
-	// Only the edits, drop-downs and "Use in-game schedule?" notify.
 	// NOLINTNEXTLINE(performance-no-int-to-ptr): lParam is the control's HWND.
 	bool inGame = HIWORD(wParam) == BN_CLICKED && (HWND)lParam == state->trainingInGame;
 	if (inGame) {
@@ -4888,10 +4903,15 @@ static void trainingCommand(WindowState *state, WPARAM wParam, LPARAM lParam) {
 		layoutTraining(state);
 	}
 	// NOLINTNEXTLINE(performance-no-int-to-ptr): lParam is the control's HWND.
+	bool rest = HIWORD(wParam) == BN_CLICKED && (HWND)lParam == state->trainingRest;
+	if (rest) {
+		restAllSlots(state);
+	}
+	// NOLINTNEXTLINE(performance-no-int-to-ptr): lParam is the control's HWND.
 	if (HIWORD(wParam) == BN_CLICKED && (HWND)lParam == state->preview[PREVIEW_BUTTON]) {
 		startPreview(GetParent(state->trainingPage), state);
 	}
-	if ((HIWORD(wParam) == EN_CHANGE || HIWORD(wParam) == CBN_SELCHANGE || inGame) &&
+	if ((HIWORD(wParam) == EN_CHANGE || HIWORD(wParam) == CBN_SELCHANGE || inGame || rest) &&
 			!state->trainingDirty) {
 		state->trainingDirty = true;
 		updateTrainingSummary(GetParent(state->trainingPage), state);
@@ -5131,7 +5151,8 @@ static bool createPreviewControls(WindowState *state) {
 	return true;
 }
 
-// Every field, with "Use in-game schedule?" just before the first slot so Tab reaches it first.
+// Every field, with "Use in-game schedule?" just before the first slot so Tab reaches it first, and
+// "Set all to Rest" after the last.
 static bool createTrainingFields(
 	WindowState *state,
 	wchar_t (*sessions)[TRAINING_TEXT_LENGTH],
@@ -5147,6 +5168,11 @@ static bool createTrainingFields(
 		if (!createTrainingField(state, i, sessions, sessionCount)) {
 			return false;
 		}
+	}
+	state->trainingRest =
+		trainingChild(state, 0, L"BUTTON", L"Set all to Rest", WS_TABSTOP | BS_PUSHBUTTON);
+	if (!state->trainingRest) {
+		return false;
 	}
 	showSchedule(state, true); // an empty form keeps the club's schedule, as an empty file does
 	return true;

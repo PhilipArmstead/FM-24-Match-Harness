@@ -1085,7 +1085,22 @@ static void clickInGame(const WindowState *state) {
 
 static bool slotsVisible(const WindowState *state) {
 	return controlVisible(state->trainingInputs[trainingIndex("schedule.week1.day1.slot1")]) &&
-				 controlVisible(state->trainingHeadings[SECTION_SCHEDULE][0]);
+				 controlVisible(state->trainingHeadings[SECTION_SCHEDULE][0]) &&
+				 controlVisible(state->trainingRest);
+}
+
+// "Set all to Rest" fills every slot, set or blank, and marks the form unsaved.
+static void checkRestButton(WindowState *state) {
+	unsigned firstSlot = trainingIndex("schedule.week1.day1.slot1");
+	ASSERT_BOOL_EQ(SendMessageW(state->trainingInputs[firstSlot], CB_SETCURSEL, 1, 0) == 1, true);
+	state->trainingDirty = false;
+	SendMessageW(state->trainingRest, BM_CLICK, 0, 0);
+	ASSERT_BOOL_EQ(state->trainingDirty, true);
+	for (unsigned i = 0; i < TRAINING_FIELD_COUNT; ++i) {
+		if (state->trainingTargets[i].session) {
+			checkInput(state, trainingFields[i].id, L"Team Rest");
+		}
+	}
 }
 
 // Removes the first `part` from `text`; false if it is not there.
@@ -1736,6 +1751,11 @@ static void checkTrainingLayout(const WindowState *state) {
 	RECT heading = controlBounds(content, state->trainingHeadings[SECTION_SCHEDULE][0]);
 	ASSERT_BOOL_EQ(contains(controlBounds(content, state->trainingGroups[TRAINING_SCHEDULE]), inGame), true);
 	ASSERT_BOOL_EQ(inGame.bottom <= heading.top, true);
+	// "Set all to Rest" sits between the slots and the preview.
+	RECT rest = controlBounds(content, state->trainingRest);
+	RECT lastSlot = controlBounds(content, state->trainingInputs[trainingIndex("schedule.week1.day7.slot3")]);
+	ASSERT_BOOL_EQ(lastSlot.bottom < rest.top, true);
+	ASSERT_BOOL_EQ(rest.bottom < controlBounds(content, state->preview[PREVIEW_BUTTON]).top, true);
 	checkTrainingHeadings(state);
 }
 
@@ -1790,6 +1810,7 @@ static void checkTrainingForm(HWND window, WindowState *state) {
 	ASSERT_BOOL_EQ(inGameSchedule(state) && !slotsVisible(state), true);
 	clickInGame(state);
 	ASSERT_BOOL_EQ(!inGameSchedule(state) && slotsVisible(state) && state->trainingDirty, true);
+	checkRestButton(state);
 	unsigned firstSlot = trainingIndex("schedule.week1.day1.slot1");
 	for (unsigned i = 1; i < TRAINING_FIELD_COUNT; ++i) {
 		HWND previous = i == firstSlot ? state->trainingInGame : state->trainingInputs[i - 1];
