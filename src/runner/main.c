@@ -20,7 +20,7 @@
 //   fm24ctl get-development <person unique ID> [output.json]
 //       a player's development inputs, as an editable "fm24-development/1" file
 //   fm24ctl develop <person unique ID|development.json> <months> <seeds> <output.csv>
-//       [--per-seed-breakdown]
+//       [--per-seed-breakdown] [--profile <samples.txt>]
 //       the player's monthly training and development, simulated in the game (reload afterwards),
 //       averaged over the seeds unless broken down; a development file's values are applied first
 //       and put back afterwards
@@ -71,7 +71,7 @@ static const char usage[] =
 	"  fm24ctl get-player <person unique ID> <output.json>\n"
 	"  fm24ctl get-development <person unique ID> [output.json]\n"
 	"  fm24ctl develop <person unique ID|development.json> <months> <seeds> <output.csv>\n"
-	"      [--per-seed-breakdown]\n"
+	"      [--per-seed-breakdown] [--profile <samples.txt>]\n"
 	"  fm24ctl preview-training <person unique ID|development.json> <output.csv>\n"
 	"  fm24ctl training-talks <team ID or club name> [--dry-run]\n"
 	"  fm24ctl seed-development <person unique ID> <seed> [<seeds> <output.csv>]\n"

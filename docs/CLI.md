@@ -338,7 +338,7 @@ No flags.
 
 ```text
 fm24ctl develop <person unique ID|development.json> <months> <seeds> <output.csv>
-    [--per-seed-breakdown]
+    [--per-seed-breakdown] [--profile <samples.txt>]
 ```
 
 Runs the game's own monthly training and development routine on a player,
@@ -363,8 +363,9 @@ player's current values.
 | Flag                   | Default | Meaning                                                              |
 |------------------------|---------|----------------------------------------------------------------------|
 | `--per-seed-breakdown` | Off     | Write one row per seed and month instead of the average of the seeds |
+| `--profile <samples.txt>` | Off    | Sample the simulation's stack about every 1 ms into a text file, to find what is slow |
 
-The flag may appear anywhere after `develop`.
+The flags may appear anywhere after `develop`.
 
 Given a development file (see `get-development`) instead of an ID, it first
 sets the player's values to the file's, simulates from them, and afterwards

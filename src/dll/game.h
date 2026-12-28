@@ -55,6 +55,9 @@ enum GameFunction {
 	RVA_WEEK_SCHEDULE_CALL = 0x38F2BBF,
 	// The player's INDIVIDUAL_TRAINING_INFO, allocated with no focus if missing (sub_142906AB0).
 	RVA_FOCUS_RECORD = 0x2906AB0,
+	// (event): returns one of PLAYER_EVENTS to its pool, once the object at its start has released it
+	// with vtable slot 2 (sub_142904FB0).
+	RVA_EVENT_FREE = 0xA11030,
 	// Position/role/duty training (knowledge-base section 16): makes the list's entry of a type for
 	// a position and role|duty the active one, adding it if need be; position 0 deactivates them
 	// (sub_1449A74B0). The game's setter, sub_143906010, calls it and then trains a week at once.
@@ -213,6 +216,10 @@ enum DatabaseLayout {
 	// vector<u16> *: attribute (rating index) | signed amount << 8; negative ones make the injury
 	// recovery focuses available (sub_1439242B0).
 	PLAYER_ATTRIBUTE_CHANGES = 0x188,
+	// vector<PLAYER_PROGRESS_OBSERVATION *> * (begin, end, capacity), or NULL: dated events. The
+	// monthly routine drops those 90 to 180 days old (sub_1429050D0).
+	PLAYER_EVENTS = 0x180,
+	EVENT_DATE = 0x10,                 // date, as INJURY_START
 	FOCUS_ID = 6,                      // u8 in it: the additional focus, 255 none
 	PLAYER_TRAINING_WEEK = 0x198,      // s32: TRAINING_MANAGER_WEEK when last trained, 0 never
 	PLAYER_TRAINING_INTENSITY = 0x1C2, // u8: 0/1 normal, 2 double, 254 half, 255 the team's
@@ -297,6 +304,8 @@ typedef void (*VoidFn)(void);
 typedef void (*PlayerDevelopFn)(uint8_t *player, bool lastDay, uint8_t flag);
 typedef uint8_t *(*TrainingTeamFn)(uint8_t *manager, uint8_t *player);
 typedef uint8_t *(*FocusRecordFn)(uint8_t **record);
+typedef void (*EventReleaseFn)(void *owner, void **event);
+typedef void (*EventFreeFn)(void **event);
 // `type` 0 is position/role/duty training; `zero` (0) keeps the entry's own +0x12.
 typedef char (*PositionTrainingSetFn)(
 	uint8_t *list,

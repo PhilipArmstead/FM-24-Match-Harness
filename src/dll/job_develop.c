@@ -26,6 +26,7 @@
 #include "labels.h"
 #include "log.h"
 #include "memory.h"
+#include "profiler.h"
 #include "rng.h"
 #include "role_ratings.h"
 #include "schedule.h"
@@ -72,6 +73,7 @@ typedef struct Simulation {
 	int16_t *rows;                   // perSeed: seedCount x (months + 1) x ROW_VALUES, else NULL
 	size_t rowCount;                 // rows recorded so far
 	bool written;                    // every row was written
+	const wchar_t *profile;          // sample file (profiler.h), or NULL
 	const DevelopmentValues *values; // from a development file, or NULL
 	DevelopmentSnapshot before;      // the file's fields before `values` were applied
 	DevelopmentSnapshot start;       // and as every seed starts
@@ -101,6 +103,8 @@ static void readSchedule(void *context);
 static const char *checkPlayer(const uint8_t *person, const uint8_t *player);
 static bool simulateSeed(Simulation *sim, uint32_t seed, unsigned months);
 static void restoreValues(Simulation *sim);
+static void dropLaterEvents(const Simulation *sim);
+static int dayNumber(const uint8_t *date);
 static void planInjuries(Simulation *sim);
 static void swapInjuries(Simulation *sim, bool dropHealed, InjuryList *list);
 static bool restoreInjuries(const InjuryList *list);
@@ -278,6 +282,7 @@ void jobs_develop(const Job *job) {
 		sim->firstDays = calendar_daysToDevelopment(today, sim->id);
 		sim->player = player;
 		sim->values = values;
+		sim->profile = job->profile[0] ? job->profile : NULL;
 		log_message(
 			"develop: %s (%u), %zu seeds x %u months, next development in %u days, %zu values set",
 			name,
@@ -387,9 +392,15 @@ static void simulateAll(void *context) {
 	} else {
 		sim->written = true;
 	}
+	Profiler *profiler = sim->profile ? profiler_start(sim->profile) : NULL;
+	if (sim->profile && !profiler) {
+		sim->failure = "cannot start the profiler; see harness.log";
+		sim->written = false;
+	}
 	for (size_t i = 0; i < sim->seedCount && sim->written; ++i) {
 		sim->written = simulateSeed(sim, sim->seeds[i], sim->months);
 	}
+	profiler_stop(profiler);
 	if (hooked) {
 		schedule_release();
 	}
@@ -538,6 +549,32 @@ static void restoreValues(Simulation *sim) {
 	develop_restoreFields(sim->player, sim->original);
 	// The development file's fields too, training happiness among them: the routine updates it.
 	developmentFile_restore(sim->player, &sim->start);
+	dropLaterEvents(sim);
+}
+
+// Frees the player's events dated after the run's first date, as the game does (sub_142904FB0).
+// The routine only drops old events, so those a seed leaves would never go once the date is back:
+// they piled up, and every simulated week and month scans them all.
+static void dropLaterEvents(const Simulation *sim) {
+	uint8_t *list = NULL;
+	void **bounds[2] = {NULL, NULL};
+	if (!memory_read(sim->player + PLAYER_EVENTS, &list, sizeof list) || !list ||
+			!memory_read(list, bounds, sizeof bounds)) {
+		return;
+	}
+	int today = dayNumber(sim->startDate);
+	void **kept = bounds[0];
+	for (void **entry = bounds[0]; entry < bounds[1]; ++entry) {
+		void **event = *entry;
+		if (dayNumber((uint8_t *)event + EVENT_DATE) <= today) {
+			*kept++ = event;
+			continue;
+		}
+		void **vtable = *(void ***)event[0];
+		((EventReleaseFn)game_functionAt(vtable[2]))(event[0], event);
+		((EventFreeFn)game_function(RVA_EVENT_FREE))(event);
+	}
+	memcpy(list + sizeof(void *), &kept, sizeof(void *)); // the vector's end
 }
 
 // Days since 1 January of year 1 for a date as addDays stores it.

@@ -403,13 +403,17 @@ int commands_developWithResult(int argc, wchar_t **argv, char *result, size_t re
 	Path output;
 	char months[16];
 	char seeds[256];
-	// --per-seed-breakdown may come anywhere after the command; the rest are positional.
+	// The flags may come anywhere after the command; the rest are positional.
 	wchar_t *positional[6] = {0};
 	bool perSeed = false;
+	const wchar_t *profilePath = NULL;
+	Path profile = {0};
 	int count = 0;
 	for (int i = 0; i < argc; ++i) {
 		if (i >= 2 && wcscmp(argv[i], L"--per-seed-breakdown") == 0 && !perSeed) {
 			perSeed = true;
+		} else if (i >= 2 && wcscmp(argv[i], L"--profile") == 0 && !profilePath && i + 1 < argc) {
+			profilePath = argv[++i];
 		} else if (count < 6) {
 			positional[count++] = argv[i];
 		} else {
@@ -432,7 +436,7 @@ int commands_developWithResult(int argc, wchar_t **argv, char *result, size_t re
 		fprintf(
 			stderr,
 			"usage: fm24ctl develop <person unique ID|development.json> <months> <seeds> <output.csv>"
-			" [--per-seed-breakdown]\n"
+			" [--per-seed-breakdown] [--profile <samples.txt>]\n"
 		);
 		return EXIT_USAGE;
 	}
@@ -442,7 +446,7 @@ int commands_developWithResult(int argc, wchar_t **argv, char *result, size_t re
 		buffer_free(&values);
 		return EXIT_FAILED;
 	}
-	if (!absolutePath(argv[5], &output)) {
+	if (!absolutePath(argv[5], &output) || (profilePath && !absolutePath(profilePath, &profile))) {
 		(void)snprintf(result, resultSize, "Cannot resolve the output path.");
 		buffer_free(&values);
 		return EXIT_FAILED;
@@ -451,12 +455,14 @@ int commands_developWithResult(int argc, wchar_t **argv, char *result, size_t re
 	int length = snprintf(
 		job,
 		sizeof job,
-		"command=develop\nperson=%s\nmonths=%s\nseeds=%s\noutput=%s\nper_seed_breakdown=%d\n",
+		"command=develop\nperson=%s\nmonths=%s\nseeds=%s\noutput=%s\nper_seed_breakdown=%d\nprofile=%"
+		"s\n",
 		person,
 		months,
 		seeds,
 		output.utf8,
-		perSeed
+		perSeed,
+		profile.utf8
 	);
 	if (fromFile && length > 0 && (size_t)length < sizeof job) {
 		(void)snprintf(
