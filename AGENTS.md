@@ -14,8 +14,14 @@ directory, detailing findings and containing write-ups for laypeople.
 
 Whenever new information about the game is learned, update the documents in the
 knowledge base (or create a new document in there if the information pertains to
-an as-yet undocumented domain) and tell me if one of the forum post/thread 
-*.bbcode files needs updating.
+an as-yet undocumented domain). The knowledge base is the master copy.
+
+Then, if the finding is finished rather than ongoing research, update the
+matching article in the GitHub wiki, cloned next to this repository at
+..\FM-24-Match-Harness.wiki (or add a page, and link it from Home.md and
+_Sidebar.md). The wiki covers findings about the game, not how this tool works,
+and has no handovers or unfinished research. It is public, so ask me before
+pushing. The old forum post/thread *.bbcode files are no longer updated.
 
 ## Analysis
 
