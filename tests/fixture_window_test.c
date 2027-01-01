@@ -1512,21 +1512,19 @@ static void checkDevelopmentPlans(HWND window, WindowState *state, const wchar_t
 	ASSERT_BOOL_EQ(DeleteFileW(path), true);
 }
 
-// Opens the repository's kellyman.json, saves it as get-development writes it less what only the
+// Opens kellyman.json, next to this file, saves it as get-development writes it less what only the
 // game knows, and refuses to save empty or out-of-range values.
 static void checkDevelopmentFiles(HWND window, WindowState *state) {
 	char source[HARNESS_PATH_LENGTH];
 	(void)snprintf(source, sizeof source, "%s", __FILE__);
-	for (unsigned up = 0; up < 2; ++up) {
-		char *slash = strrchr(source, '/');
-		char *back = strrchr(source, '\\');
-		slash = back > slash ? back : slash;
-		ASSERT_BOOL_EQ(slash != NULL, true);
-		if (!slash) {
-			return;
-		}
-		*slash = 0;
+	char *slash = strrchr(source, '/');
+	char *back = strrchr(source, '\\');
+	slash = back > slash ? back : slash;
+	ASSERT_BOOL_EQ(slash != NULL, true);
+	if (!slash) {
+		return;
 	}
+	*slash = 0;
 	(void)snprintf(source + strlen(source), sizeof source - strlen(source), "/kellyman.json");
 	wchar_t sample[HARNESS_PATH_LENGTH];
 	ASSERT_BOOL_EQ(widen(source, sample, HARNESS_PATH_LENGTH), true);
