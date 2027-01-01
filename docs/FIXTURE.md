@@ -1308,8 +1308,9 @@ edited them. If you edit one, your value is used for every seed.
 The officials' ratings are below. The weather and venue fields were mapped by
 comparing three saves of the same day: Aston Villa at Villa Park, Blackburn at
 Ewood Park and Liepāja at Stadions "Daugava", against the game's weather text
-and the stadiums' profiles in the game. Whether the engine reads
-any of them during a match hasn't been tested.
+and the stadiums' profiles in the game. The engine reads the weather,
+`surface`, `pitch_condition`, `undersoil_heating` and `altitude` during a match
+(seen in its code); how much they change results hasn't been measured.
 
 ## Officials
 
@@ -1348,23 +1349,35 @@ of changes during the match.
 | Name                                  | Type  | Meaning                                                                                  |
 |---------------------------------------|-------|------------------------------------------------------------------------------------------|
 | `match.weather.wind`                  | `u8`  | wind at kick-off: 0 none mentioned, 1 "breezy", 2 "gusty"                                |
-| `match.weather.temperature`           | `u8`  | temperature at kick-off, in °C                                                           |
-| `match.weather.rain`                  | `u8`  | probably rain at kick-off: 0 in the two dry matches, 2 when the game said "wet"          |
+| `match.weather.type`                  | `u8`  | the weather at kick-off (below)                                                          |
+| `match.weather.temperature`           | `u8`  | temperature at kick-off, in °C (signed: 255 is -1)                                       |
 | `match.weather.change_count`          | `u8`  | how many changes follow (don't change it: it is the number of records)                   |
-| `match.weather.change[i].rain`        | `u8`  | probably the rain level from that change on (2, 3 and 4 seen in the wet match, else 0)   |
-| `match.weather.change[i].temperature` | `u8`  | the temperature from that change on, in °C                                               |
-| `match.weather.change[i].time`        | `u32` | when the change happens; probably match time at 300 per minute (every one seen is 0-90') |
+| `match.weather.change[i].type`        | `u8`  | the weather from that change on                                                          |
+| `match.weather.change[i].wind`        | `u8`  | the wind from that change on                                                             |
+| `match.weather.change[i].temperature` | `u8`  | the temperature from that change on, in °C (signed)                                      |
+| `match.weather.change[i].time`        | `u32` | when the change happens, on the match clock; probably 300 per minute (all seen are 0-90') |
 
-The unnamed byte between `wind` and `temperature` (member `MATCH_BASE+0x6b1`)
-was 0, 0 and 1 (the wet match); each change has one more unnamed byte before
-its `rain` (0, and 1 for the wet match's last change). The unnamed byte after
-`change_count` was 26, 29 and 67: perhaps humidity or the chance of rain.
+The types are 0 dry, 1 wet, 2 drizzle, 3 shower, 4 rain, 5 downpour, 6 sleet,
+7 hail, 8 light snow and 9 heavy snow. During the match the engine works out
+the pitch's state (muddy, damp, dry, waterlogged, frozen, snowy or hard) from
+the type, the temperature, `venue.surface`, `venue.pitch_condition` and
+`venue.undersoil_heating`. To keep one kind of weather for the whole match,
+set `type` at kick-off and in every change. The types and the wind were read
+from the game's code; their effect on results hasn't been measured.
 
-| Match                               | `wind` | `temperature` | `rain` | Changes (`rain`, `temperature`)                                  |
-|-------------------------------------|--------|---------------|--------|------------------------------------------------------------------|
-| Villa Park, "23 degrees and breezy" | 1      | 23            | 0      | 6: (0, 24), (0, 23), (0, 24), (0, 23), (0, 22), (0, 21)          |
-| Ewood Park, 15 °C, nothing else     | 0      | 15            | 0      | 4: (0, 14), (0, 13), (0, 14), (0, 13)                            |
-| Daugava, "gusty" and "wet", 17 °C   | 2      | 17            | 2      | 7: (2, 18), (2, 17), (3, 15), (2, 15), (3, 15), (4, 13), (4, 13) |
+Older exports call `change[i].wind` `change[i].rain`, leave both `type`s
+unnamed, and name the byte after `temperature` (member `MATCH_BASE+0x6b3`)
+`rain`. That byte's meaning is unknown: it was 2 in the wet match and 0 in the
+two dry ones. The unnamed byte after `change_count` was 26, 29 and 67: perhaps
+humidity or the chance of rain.
+
+| Match                               | `wind` | `type` | `temperature` | Changes (`wind`, `temperature`)                                  |
+|-------------------------------------|--------|--------|---------------|------------------------------------------------------------------|
+| Villa Park, "23 degrees and breezy" | 1      | 0      | 23            | 6: (0, 24), (0, 23), (0, 24), (0, 23), (0, 22), (0, 21)          |
+| Ewood Park, 15 °C, nothing else     | 0      | 0      | 15            | 4: (0, 14), (0, 13), (0, 14), (0, 13)                            |
+| Daugava, "gusty" and "wet", 17 °C   | 2      | 1      | 17            | 7: (2, 18), (2, 17), (3, 15), (2, 15), (3, 15), (4, 13), (4, 13) |
+
+Every change's `type` was 0, except the last one at Daugava, which was 1.
 
 The weather depends on where the match is played: the three matches were
 built with the same date, time and seed. The venue's coordinates are the
@@ -1414,7 +1427,9 @@ including the engine's opposite post/corner numbering at the two ends.
 | `venue.used_capacity`         | `u32` | used capacity                                                                                                                                               |
 | `venue.season_ticket_holders` | `u32` | season-ticket holders (30,000 at Villa, as the club's finances show; 63,000 at Real Madrid)                                                                 |
 | `venue.surface`               | `u8`  | 1 grass, 8 grass/synthetic mix                                                                                                                              |
-| `venue.pitch_condition`       | `u16` | 200 in all four                                                                                                                 |
+| `venue.pitch_condition`       | `u16` | wear, 0-200 (200 perfect; seen: 200, and 129 at Gainsborough). Lowers First Touch only when the roll plus this is below 80                                  |
+| `venue.undersoil_heating`     | `u8`  | 1 if the pitch has undersoil heating: it never freezes, and snow only makes it damp                                                                         |
+| `venue.altitude`              | `u16` | altitude in feet (0 in every fixture checked); high ground lowers Stamina                                                                                   |
 | `venue.state`                 | `u8`  | probably the stadium's state: 1 very good (Villa Park and the Bernabéu), 2 good                                                                             |
 | `venue.seat_colour[0]`        | `u32` | Villa Park `0xff331973` is claret (R 0x73, G 0x19, B 0x33), the Bernabéu `0xffcc823b` blue                   |
 | `venue.seat_colour[1]`        | `u32` | a second seat colour: a darker claret (`0xff281068`) at Villa Park, but white (`0xfff8f8f8`) at the Bernabéu and Ewood Park                                 |
@@ -1481,7 +1496,7 @@ Bernabéu and Shell Energy Stadium (Houston, with no profile to compare):
 |------------------------------|------------------------------------------|------------------------------------------------------------------------------------------------------------------------|
 | `fn_456a9d0+0x1c`            | 1750000, 175000, 75000, 3750000, 1750000 | scales with the club; not the expansion capacity (50,000 Villa Park, 95,000 Bernabéu) or a ticket figure               |
 | `fn_456a9d0+0x24`, `+0x25`   | 3, 3, 3, 3, 4; 14, 14, 29, 27, 9         | perhaps `+0x25` is bit flags: bit 4 (16) is set only at the two grounds with an oval or running track, Daugava and the Bernabéu |
-| `fn_456a9d0+0x168`, `+0x17c` | 1, 1, 0, 1, 0 (both)                     | undersoil heating and digital ad hoardings, one each: both are No at Daugava, both Yes at Villa Park and the Bernabéu   |
+| `fn_456a9d0+0x168`           | 1, 1, 0, 1, 0                            | probably digital ad hoardings: No at Daugava, Yes at Villa Park and the Bernabéu                                       |
 | `fn_456a9d0+0x17d`           | 63, 0, 68, 37, 5                         |                                                                                                                        |
 | `fn_456a9d0+0x180`, `+0x181` | 22, 22, 14, 22, 22; 0, 0, 8, 0, 0        | not the pitch recovery rate (20 at Villa Park, 18 at the Bernabéu); perhaps Daugava's oval track                       |
 
@@ -1678,9 +1693,8 @@ name used above is unique.
   after the codes means.
 - Which set-piece routine is which, which takers list is which set piece, and
   which opposition record is which opponent.
-- The officials' unnamed fields, the weather's unnamed bytes, whether `rain` is rain,
-  the unit of a weather change's `time`, and the [unnamed venue
-  members](#venue).
+- The officials' unnamed fields, the weather's unnamed bytes, the unit of a
+  weather change's `time`, and the [unnamed venue members](#venue).
 
 Found something? Please
 [open an issue](https://github.com/PhilipArmstead/FM-24-Match-Harness/issues).

@@ -1067,13 +1067,19 @@ TEST(labels_weather_and_venue_fields) {
 	TraceRecord records[] = {
 		{.site = 0x1A7BED3, .path = 0},                      // match header: kickoff weather follows
 		{.site = 0x1A7BEE9, .path = 0},                      // MATCH_BASE+0x6b0
-		{.site = 0x43CC669, .path = 0},                      // first weather change's temperature
+		{.site = 0x1A7BEFF, .path = 0},                      // MATCH_BASE+0x6b1
+		{.site = 0x1A7BF2B, .path = 0},                      // MATCH_BASE+0x6b3: unknown
+		{.site = 0x43CC643, .path = 0},                      // first weather change's type
+		{.site = 0x43CC656, .path = 0},                      //   its wind
+		{.site = 0x43CC669, .path = 0},                      //   its temperature
 		{.site = SITE_WEATHER_CHANGE_TIME, .path = 0},       //   and its time
 		{.site = 0x43CC669, .path = 0},                      // second change's temperature
 		{.site = 0x1A8EB7E, .path = 1},                      // venue: the pitch length names the block
 		{.site = SITE_PITCH_WIDTH, .path = 1},               //
 		{.site = 0x1A8EC6C, .path = 1},                      // second landmark coordinate
 		{.site = 0x456AA30, .path = 1},                      // fn_456a9d0+0x158
+		{.site = 0x456AAAA, .path = 1},                      // fn_456a9d0+0x17c
+		{.site = 0x456AABD, .path = 1},                      // fn_456a9d0+0x12
 		{.site = 0x45844E1, .path = 1},                      // fn_45844b0+0x7
 		{.site = 0x456AC96, .path = 1},                      // fn_456a9d0+0x10c
 		{.site = 0x456ADB4, .path = 1},                      // fn_456a9d0+0x140
@@ -1099,6 +1105,10 @@ TEST(labels_weather_and_venue_fields) {
 	static const char *const expected[] = {
 		"match",
 		"match.weather.wind",
+		"match.weather.type",
+		"",
+		"match.weather.change[0].type",
+		"match.weather.change[0].wind",
 		"match.weather.change[0].temperature",
 		"match.weather.change[0].time",
 		"match.weather.change[1].temperature",
@@ -1106,6 +1116,8 @@ TEST(labels_weather_and_venue_fields) {
 		"venue.pitch.width",
 		"venue.pitch.centre_spot.y",
 		"venue.attendance",
+		"venue.undersoil_heating",
+		"venue.altitude",
 		"venue.stand[0].flags",
 		"venue.stand[0].model[0]",
 		"venue.stand[5].model[1]",
@@ -1118,8 +1130,8 @@ TEST(labels_weather_and_venue_fields) {
 	for (size_t i = 0; i < sizeof expected / sizeof expected[0]; ++i) {
 		ASSERT_BOOL_EQ(strcmp(labels[i].name, expected[i]) == 0, true);
 	}
-	ASSERT_INT_EQ((int)labels[9].flags, FLAGS_STAND);
-	ASSERT_BOOL_EQ(strcmp(labels_flagName(&labels[9], 3), "tunnel") == 0, true);
+	ASSERT_INT_EQ((int)labels[15].flags, FLAGS_STAND);
+	ASSERT_BOOL_EQ(strcmp(labels_flagName(&labels[15], 3), "tunnel") == 0, true);
 	free(labels);
 }
 

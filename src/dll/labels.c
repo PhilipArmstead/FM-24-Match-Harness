@@ -273,9 +273,10 @@ static const struct RoutineSite {
 // game's weather text and the stadium's FMRTE and in-game profiles in three saves.
 static const MemberName venueMemberNames[] = {
 	{"MATCH_BASE+0x6b0", "weather.wind", FLAGS_NONE},        // 0 none, 1 breezy, 2 gusty
+	{"MATCH_BASE+0x6b1", "weather.type", FLAGS_NONE},        // 0 dry ... 5 downpour ... 9 heavy snow
 	{"MATCH_BASE+0x6b2", "weather.temperature", FLAGS_NONE}, // degrees Celsius
-	{"MATCH_BASE+0x6b3", "weather.rain", FLAGS_NONE},        // probably: 0 dry, 2 wet
 	{"fn_43cc5e0+0x40", "weather.change_count", FLAGS_NONE},
+	{"fn_456a9d0+0x12", "altitude", FLAGS_NONE},       // feet
 	{"fn_456a9d0+0x14", "city_longitude", FLAGS_NONE}, // float
 	{"fn_456a9d0+0x18", "city_latitude", FLAGS_NONE},  // float
 	{"fn_456a9d0+0x20", "nation", FLAGS_NONE},         // the nation's unique ID
@@ -287,6 +288,7 @@ static const MemberName venueMemberNames[] = {
 	{"fn_456a9d0+0x16c", "home_fans", FLAGS_NONE},
 	{"fn_456a9d0+0x170", "away_fans", FLAGS_NONE},
 	{"fn_456a9d0+0x178", "season_ticket_holders", FLAGS_NONE},
+	{"fn_456a9d0+0x17c", "undersoil_heating", FLAGS_NONE},
 	{"fn_456a9d0+0x186", "surface", FLAGS_NONE},         // 1 grass, 8 grass/synthetic mix
 	{"fn_456a9d0+0x188", "pitch_condition", FLAGS_NONE}, // FMRTE's "pitch condition"
 };
@@ -1093,7 +1095,7 @@ typedef struct BuiltName {
 	FlagKind flags;
 } BuiltName;
 
-// A weather change's fields (match header): its time, probable rain level and temperature.
+// A weather change's fields (match header): its type, wind, temperature and time.
 static const char *weatherFieldName(
 	const Walk *walk,
 	size_t i,
@@ -1105,9 +1107,9 @@ static const char *weatherFieldName(
 	const char *field = NULL;
 	if (record->site == SITE_WEATHER_CHANGE_TIME) {
 		field = "time";
-	} else if (memberOffset(label->member, "fn_43cc5e0+0x", &offset) &&
-						 (offset == 5 || offset == 6)) {
-		field = offset == 5 ? "rain" : "temperature";
+	} else if (memberOffset(label->member, "fn_43cc5e0+0x", &offset) && offset >= 4 && offset <= 6) {
+		static const char *const fields[] = {"type", "wind", "temperature"};
+		field = fields[offset - 4];
 	} else {
 		return NULL;
 	}
